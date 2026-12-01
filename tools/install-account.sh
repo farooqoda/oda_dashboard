@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Impact Connect - server mode: prepare ONE LinkedIn account's browser folder (30 Nov 2026). No secrets inside this file.
+# Impact Connect - server mode: prepare ONE LinkedIn account's browser folder (30 Nov 2026; WebRTC policy 1 Dec 2026). No secrets inside this file.
 # Usage on the server:
 #   curl -sL https://raw.githubusercontent.com/farooqoda/oda_dashboard/server-tools/tools/install-account.sh | bash -s NAME PORT TIMEZONE
 #   e.g.  ... | bash -s bashir 3002 America/Toronto
@@ -9,7 +9,9 @@ if [ -z "$NAME" ] || [[ "$NAME" =~ [^a-z0-9_-] ]]; then echo "Give a short name 
 if ! [[ "$PORT" =~ ^[0-9]{4,5}$ ]]; then echo "PORT must be a number like 3002"; exit 1; fi
 DIR="$HOME/ic-server-mode/$NAME"
 if [ -f "$DIR/.env" ]; then echo "$DIR/.env already exists - nothing changed."; exit 1; fi
-mkdir -p "$DIR/config/impact-connect-ext"; cd "$DIR"
+mkdir -p "$DIR/config/impact-connect-ext" "$DIR/policies"; cd "$DIR"
+# WebRTC must never use the server's own IP (the command-line flag alone was not enough; a managed policy is)
+echo '{"WebRtcIPHandling":"disable_non_proxied_udp"}' > policies/webrtc.json
 
 echo "Paste the proxy as HOST:PORT:USERNAME:PASSWORD (you will not see it), then press Enter:"
 read -rs LINE < /dev/tty; echo
@@ -46,6 +48,7 @@ services:
       - CHROME_CLI=--proxy-server=http://ic-proxy:8080 --force-webrtc-ip-handling-policy=disable_non_proxied_udp --lang=en-US ${IC_EXT_FLAG:-}
     volumes:
       - ./config:/config
+      - ./policies:/etc/chromium/policies/managed:ro
     ports:
       - "127.0.0.1:${IC_PORT}:3001"
     shm_size: "1gb"
