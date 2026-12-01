@@ -373,6 +373,8 @@ export interface WarmLead {
   /** Lead engine AI check against the member's Target (null = not checked yet). */
   gate_verdict?: 'fit' | 'not_fit' | 'unsure' | null;
   gate_reason?: string | null;
+  /** The profile check's own verdict from the member's prompt: Buyer, Possible partner or Not a fit (null = not given). */
+  buyer_type?: string | null;
 }
 
 function fromOldRow(l: AutopilotLead): WarmLead {
@@ -385,11 +387,23 @@ function fromOldRow(l: AutopilotLead): WarmLead {
 }
 
 let hasGateV2 = true;   // gab_ap_warm_leads_v2 (with the AI check); falls back to the older function
-/** The latest people Autopilot found. Uses the phase 2 function when it exists. */
-export async function loadWarmLeads(limit = 100): Promise<Result<WarmLead[]>> {
+let hasWarmV3 = true;   // gab_ap_warm_leads_v3 (v2 plus the buyer type, up to 1000 rows, for the list filters)
+/** The latest people Autopilot found. Uses the newest function that exists. */
+export async function loadWarmLeads(limit = 1000): Promise<Result<WarmLead[]>> {
   if (!supabase) return notConfigured();
+  if (hasPhase2 && hasGateV2 && hasWarmV3) {
+    const v3 = await supabase.rpc('gab_ap_warm_leads_v3', { p_limit: limit });
+    if (!v3.error) {
+      return {
+        data: ((v3.data ?? []) as WarmLead[]).map((r) => ({ ...r, fit: r.fit === null || r.fit === undefined ? null : Number(r.fit) })),
+        error: null,
+      };
+    }
+    if (!isMissingAutopilot(v3.error)) return { data: null, error: toFriendlyError(v3.error) };
+    hasWarmV3 = false;
+  }
   if (hasPhase2 && hasGateV2) {
-    const v2 = await supabase.rpc('gab_ap_warm_leads_v2', { p_limit: limit });
+    const v2 = await supabase.rpc('gab_ap_warm_leads_v2', { p_limit: Math.min(limit, 500) });
     if (!v2.error) {
       return {
         data: ((v2.data ?? []) as WarmLead[]).map((r) => ({ ...r, fit: r.fit === null || r.fit === undefined ? null : Number(r.fit) })),
@@ -400,7 +414,7 @@ export async function loadWarmLeads(limit = 100): Promise<Result<WarmLead[]>> {
     hasGateV2 = false;
   }
   if (hasPhase2) {
-    const { data, error } = await supabase.rpc('gab_ap_warm_leads', { p_limit: limit });
+    const { data, error } = await supabase.rpc('gab_ap_warm_leads', { p_limit: Math.min(limit, 500) });
     if (!error) {
       return {
         data: ((data ?? []) as WarmLead[]).map((r) => ({ ...r, fit: r.fit === null || r.fit === undefined ? null : Number(r.fit) })),
