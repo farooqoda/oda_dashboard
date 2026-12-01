@@ -34,10 +34,10 @@ import {
   type WarmLead,
 } from '../lib/autopilot';
 import { LI_INDUSTRIES, LI_INDUSTRY_GROUPS } from '../data/linkedinIndustries';
-import { FIT_HIGH } from '../lib/constants';
+import { FIT_HIGH, FIT_MID } from '../lib/constants';
 import { queueLeads } from '../lib/messages';
 import { kickAutopilot, useExtensionTask } from '../lib/extensionBridge';
-import { formatDateTime } from '../lib/format';
+import { fitBand, formatDateTime } from '../lib/format';
 import type { FriendlyError } from '../lib/supabase';
 
 const MIN_EXTENSION = [4, 32, 0];
@@ -56,6 +56,66 @@ const GATE_TEXT: Record<'fit' | 'not_fit' | 'unsure', { text: string; cls: strin
   unsure: { text: 'Unsure', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
   not_fit: { text: 'Not a fit', cls: 'bg-slate-50 text-slate-600 border-slate-200' },
 };
+
+// Warm leads list filters (1 Dec 2026)
+type CheckFilter = 'hide_not_fit' | 'all' | 'fit' | 'unsure' | 'not_fit' | 'unchecked' | 'look';
+type BuyerFilter = 'all' | 'Buyer' | 'Possible partner' | 'Not a fit' | 'none';
+type FitFilter = 'all' | 'high' | 'mid' | 'low' | 'none';
+type WhenFilter = 'all' | '1' | '7' | '30';
+interface LeadFilters { check: CheckFilter; buyer: BuyerFilter; fit: FitFilter; keyword: string; when: WhenFilter }
+const NO_FILTERS: LeadFilters = { check: 'hide_not_fit', buyer: 'all', fit: 'all', keyword: 'all', when: 'all' };
+/** Marked not a fit by the AI check, but the profile check still gave this fit or more: worth a look. */
+const LOOK_MIN_FIT = 50;
+const BUYER_TEXT: Record<string, string> = {
+  Buyer: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  'Possible partner': 'bg-sky-50 text-sky-800 border-sky-200',
+  'Not a fit': 'bg-slate-50 text-slate-600 border-slate-200',
+};
+
+function leadPasses(l: WarmLead, f: LeadFilters, skip?: keyof LeadFilters): boolean {
+  if (skip !== 'check') {
+    const g = l.gate_verdict ?? null;
+    if (f.check === 'hide_not_fit' && g === 'not_fit') return false;
+    if (f.check === 'fit' && g !== 'fit') return false;
+    if (f.check === 'unsure' && g !== 'unsure') return false;
+    if (f.check === 'not_fit' && g !== 'not_fit') return false;
+    if (f.check === 'unchecked' && g !== null) return false;
+    if (f.check === 'look' && !(g === 'not_fit' && l.lead_id !== null && (l.fit ?? -1) >= LOOK_MIN_FIT)) return false;
+  }
+  if (skip !== 'buyer' && f.buyer !== 'all') {
+    const b = l.buyer_type ?? null;
+    if (f.buyer === 'none' ? b !== null : b !== f.buyer) return false;
+  }
+  if (skip !== 'fit' && f.fit !== 'all') {
+    const scored = l.lead_id !== null && l.fit !== null;
+    if (f.fit === 'none' ? scored : !scored || fitBand(l.fit as number) !== f.fit) return false;
+  }
+  if (skip !== 'keyword' && f.keyword !== 'all') {
+    if (String(l.signal_id ?? 'none') !== f.keyword) return false;
+  }
+  if (skip !== 'when' && f.when !== 'all') {
+    const days = Number(f.when);
+    if (Date.now() - new Date(l.created_at).getTime() > days * 86400000) return false;
+  }
+  return true;
+}
+
+function FilterSelect({ label, value, onChange, options }: {
+  label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string; count?: number }[];
+}) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</span>
+      <select className="input w-auto py-1 pr-8 text-xs" value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}{o.count !== undefined ? ` (${o.count})` : ''}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 const splitList = (s: string) => s.split(',').map((t) => t.trim()).filter(Boolean);
 
@@ -541,10 +601,23 @@ export function AutopilotPage() {
 
   const titles = useMemo(() => Object.fromEntries((signals ?? []).map((s) => [s.id, signalTitle(s)])), [signals]);
   const activeCount = (signals ?? []).filter((s) => s.active).length;
-  const readyHigh = (leads ?? []).filter((l) => l.ready && l.lead_id !== null && (l.fit ?? 0) >= FIT_HIGH && l.gate_verdict !== 'not_fit');
-  const [showNotFit, setShowNotFit] = useState(false);
+  const [filters, setFilters] = useState<LeadFilters>(NO_FILTERS);
+  const setFilter = <K extends keyof LeadFilters>(k: K, v: LeadFilters[K]) => setFilters((f) => ({ ...f, [k]: v }));
+  const filtersOn = JSON.stringify(filters) !== JSON.stringify(NO_FILTERS);
+  const shownLeads = useMemo(() => (leads ?? []).filter((l) => leadPasses(l, filters)), [leads, filters]);
+  /** How many rows each option would show, given the other filters as they are now. */
+  const countFor = useCallback(
+    <K extends keyof LeadFilters>(k: K, v: LeadFilters[K]) => (leads ?? []).filter((l) => leadPasses(l, { ...filters, [k]: v })).length,
+    [leads, filters],
+  );
   const notFitCount = (leads ?? []).filter((l) => l.gate_verdict === 'not_fit').length;
-  const shownLeads = showNotFit ? leads ?? [] : (leads ?? []).filter((l) => l.gate_verdict !== 'not_fit');
+  const readyHigh = shownLeads.filter((l) => l.ready && l.lead_id !== null && (l.fit ?? 0) >= FIT_HIGH && l.gate_verdict !== 'not_fit');
+  const keywordOptions = useMemo(() => {
+    const ids = Array.from(new Set((leads ?? []).map((l) => String(l.signal_id ?? 'none'))));
+    return ids
+      .map((id) => ({ value: id, label: id === 'none' ? 'No keyword' : titles[Number(id)] ?? 'Removed signal' }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [leads, titles]);
 
   const save = async (patch: AutopilotPatch, key: string) => {
     if (!userId) return;
@@ -1042,15 +1115,15 @@ export function AutopilotPage() {
         description="People Autopilot found, newest first. Once synced they get a fit score and a personal note; queue the ones you like."
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {notFitCount ? (
-              <label className="flex items-center gap-2 text-xs text-slate-600">
-                <input type="checkbox" checked={showNotFit} onChange={(e) => setShowNotFit(e.target.checked)} />
-                Show {notFitCount} marked not a fit
-              </label>
-            ) : null}
             {readyHigh.length ? (
-              <button type="button" className="btn-primary px-3 py-1.5 text-xs" disabled={busy === 'q-all'} onClick={() => void queue(readyHigh, 'q-all')}>
-                {busy === 'q-all' ? 'Queuing…' : `Queue all High fit (${readyHigh.length})`}
+              <button
+                type="button"
+                className="btn-primary px-3 py-1.5 text-xs"
+                disabled={busy === 'q-all'}
+                title="Queues the High fit people in the list below that are ready and not marked not a fit"
+                onClick={() => void queue(readyHigh, 'q-all')}
+              >
+                {busy === 'q-all' ? 'Queuing…' : `Queue High fit shown (${readyHigh.length})`}
               </button>
             ) : null}
             <Link to="/outreach" className="btn-secondary px-3 py-1.5 text-xs">
@@ -1059,10 +1132,83 @@ export function AutopilotPage() {
           </div>
         }
       >
+        {leads.length ? (
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <FilterSelect
+              label="AI check"
+              value={filters.check}
+              onChange={(v) => setFilter('check', v as CheckFilter)}
+              options={[
+                { value: 'hide_not_fit', label: 'All except not a fit', count: countFor('check', 'hide_not_fit') },
+                { value: 'all', label: 'All', count: countFor('check', 'all') },
+                { value: 'fit', label: 'Fits your target', count: countFor('check', 'fit') },
+                { value: 'unsure', label: 'Unsure', count: countFor('check', 'unsure') },
+                { value: 'not_fit', label: 'Not a fit', count: countFor('check', 'not_fit') },
+                { value: 'unchecked', label: 'Not checked yet', count: countFor('check', 'unchecked') },
+                { value: 'look', label: `Needs a look: not a fit, profile fit ${LOOK_MIN_FIT}+`, count: countFor('check', 'look') },
+              ]}
+            />
+            <FilterSelect
+              label="Buyer type"
+              value={filters.buyer}
+              onChange={(v) => setFilter('buyer', v as BuyerFilter)}
+              options={[
+                { value: 'all', label: 'All', count: countFor('buyer', 'all') },
+                { value: 'Buyer', label: 'Buyer', count: countFor('buyer', 'Buyer') },
+                { value: 'Possible partner', label: 'Partner', count: countFor('buyer', 'Possible partner') },
+                { value: 'Not a fit', label: 'Not a fit', count: countFor('buyer', 'Not a fit') },
+                { value: 'none', label: 'Not scored yet', count: countFor('buyer', 'none') },
+              ]}
+            />
+            <FilterSelect
+              label="Fit"
+              value={filters.fit}
+              onChange={(v) => setFilter('fit', v as FitFilter)}
+              options={[
+                { value: 'all', label: 'All', count: countFor('fit', 'all') },
+                { value: 'high', label: `High (${FIT_HIGH}+)`, count: countFor('fit', 'high') },
+                { value: 'mid', label: `Medium (${FIT_MID}–${FIT_HIGH - 1})`, count: countFor('fit', 'mid') },
+                { value: 'low', label: `Low (under ${FIT_MID})`, count: countFor('fit', 'low') },
+                { value: 'none', label: 'No score yet', count: countFor('fit', 'none') },
+              ]}
+            />
+            <FilterSelect
+              label="Keyword"
+              value={filters.keyword}
+              onChange={(v) => setFilter('keyword', v)}
+              options={[
+                { value: 'all', label: 'All', count: countFor('keyword', 'all') },
+                ...keywordOptions.map((o) => ({ ...o, count: countFor('keyword', o.value) })),
+              ]}
+            />
+            <FilterSelect
+              label="Found"
+              value={filters.when}
+              onChange={(v) => setFilter('when', v as WhenFilter)}
+              options={[
+                { value: 'all', label: 'Any time', count: countFor('when', 'all') },
+                { value: '1', label: 'Last 24 hours', count: countFor('when', '1') },
+                { value: '7', label: 'Last 7 days', count: countFor('when', '7') },
+                { value: '30', label: 'Last 30 days', count: countFor('when', '30') },
+              ]}
+            />
+            <div className="flex items-center gap-3 pb-1.5 text-xs text-slate-500">
+              <span className="tabular-nums">
+                Showing {shownLeads.length} of {leads.length}
+                {filters.check === 'hide_not_fit' && notFitCount ? ` (${notFitCount} not a fit hidden)` : ''}
+              </span>
+              {filtersOn ? (
+                <button type="button" className="text-xs font-semibold text-ink underline underline-offset-2 hover:text-slate-700" onClick={() => setFilters(NO_FILTERS)}>
+                  Clear filters
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         {shownLeads.length === 0 ? (
           <p className="text-sm text-slate-500">
             {leads.length
-              ? `All ${leads.length} people found so far were marked not a fit by the AI check. Tick "Show ${notFitCount} marked not a fit" to see them.`
+              ? 'No people match these filters.'
               : 'None yet. Once Autopilot is on and has something to follow, new people show up here after its first run.'}
           </p>
         ) : (
@@ -1115,7 +1261,16 @@ export function AutopilotPage() {
                           <span className="text-slate-400">–</span>
                         )}
                       </td>
-                      <td className="py-3 pr-3">{l.lead_id ? <FitBadge score={l.fit} emptyLabel="–" /> : <span className="text-xs text-slate-400">–</span>}</td>
+                      <td className="py-3 pr-3">
+                        {l.lead_id ? <FitBadge score={l.fit} emptyLabel="–" /> : <span className="text-xs text-slate-400">–</span>}
+                        {l.lead_id && l.buyer_type ? (
+                          <p className="mt-1">
+                            <span className={`pill text-[11px] ${BUYER_TEXT[l.buyer_type] ?? 'border-slate-200 bg-slate-50 text-slate-600'}`}>
+                              {l.buyer_type === 'Possible partner' ? 'Partner' : l.buyer_type}
+                            </span>
+                          </p>
+                        ) : null}
+                      </td>
                       <td className="max-w-[20rem] py-3 pr-3 text-xs text-slate-700">
                         {l.invite_message ? <p className="line-clamp-3">{l.invite_message}</p> : <span className="text-slate-400">{l.lead_id ? 'Writing the note…' : 'After the sync'}</span>}
                       </td>
