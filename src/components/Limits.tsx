@@ -4,11 +4,13 @@ import {
   COMMENT_HOUR_RANGE,
   COMMENT_RANGE,
   INVITE_RANGE,
+  REPLY_RANGE,
   loadMemberLimits,
   loadMyLimits,
   resetText,
   saveCommentHourly,
   saveMemberLimits,
+  saveReplyLimit,
   validLimit,
   type MemberLimit,
   type MyLimits,
@@ -23,28 +25,33 @@ function LimitRow({ m, onSaved }: { m: MemberLimit; onSaved: (m: MemberLimit) =>
   const [com, setCom] = useState(String(m.comment_limit));
   const hasHourly = typeof m.comment_hourly_limit === 'number';
   const [hr, setHr] = useState(String(m.comment_hourly_limit ?? 10));
+  const hasReply = typeof m.reply_limit === 'number';
+  const [rep, setRep] = useState(String(m.reply_limit ?? 20));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<FriendlyError | null>(null);
   const [saved, setSaved] = useState(false);
   const i = validLimit(inv, INVITE_RANGE);
   const c = validLimit(com, COMMENT_RANGE);
   const h = hasHourly ? validLimit(hr, COMMENT_HOUR_RANGE) : 10;
+  const rp = hasReply ? validLimit(rep, REPLY_RANGE) : 20;
   const hourDirty = hasHourly && hr !== String(m.comment_hourly_limit);
+  const replyDirty = hasReply && rep !== String(m.reply_limit);
   const dayDirty = inv !== String(m.invite_quota) || com !== String(m.comment_limit);
-  const dirty = dayDirty || hourDirty;
+  const dirty = dayDirty || hourDirty || replyDirty;
   const who = m.email ?? m.user_id;
 
   const save = async () => {
-    if (i === null || c === null || h === null) return;
+    if (i === null || c === null || h === null || rp === null) return;
     setBusy(true);
     setErr(null);
     setSaved(false);
     const e = dayDirty ? await saveMemberLimits(m.user_id, i, c) : null;
     const e2 = !e && hourDirty ? await saveCommentHourly(m.user_id, h) : null;
+    const e3 = !e && !e2 && replyDirty ? await saveReplyLimit(m.user_id, rp) : null;
     setBusy(false);
-    if (e || e2) return setErr((e || e2)!);
+    if (e || e2 || e3) return setErr((e || e2 || e3)!);
     setSaved(true);
-    onSaved({ ...m, invite_quota: i, comment_limit: c, ...(hasHourly ? { comment_hourly_limit: h } : {}) });
+    onSaved({ ...m, invite_quota: i, comment_limit: c, ...(hasHourly ? { comment_hourly_limit: h } : {}), ...(hasReply ? { reply_limit: rp } : {}) });
   };
 
   return (
@@ -102,12 +109,28 @@ function LimitRow({ m, onSaved }: { m: MemberLimit; onSaved: (m: MemberLimit) =>
           {h === null ? <p className="mt-1 text-[11px] text-red-700">1 to 50</p> : null}
         </td>
       ) : null}
+      {hasReply ? (
+        <td className="px-2 py-3">
+          <input
+            className="input w-20 py-1 text-right tabular-nums"
+            inputMode="numeric"
+            aria-label={`Replies a day for ${who}`}
+            value={rep}
+            onChange={(e) => {
+              setRep(e.target.value);
+              setSaved(false);
+            }}
+          />
+          {rp === null ? <p className="mt-1 text-[11px] text-red-700">1 to 50</p> : null}
+          {typeof m.replies_today === 'number' ? <p className="mt-1 text-[11px] text-slate-500">{m.replies_today} today</p> : null}
+        </td>
+      ) : null}
       <td className="px-4 py-3">
         <button
           type="button"
           className="btn-secondary py-1"
           aria-label={`Save limits for ${who}`}
-          disabled={!dirty || busy || i === null || c === null || h === null}
+          disabled={!dirty || busy || i === null || c === null || h === null || rp === null}
           onClick={() => void save()}
         >
           {busy ? 'Saving…' : 'Save'}
@@ -135,13 +158,14 @@ export function MemberLimitsCard({ client, userIds }: { client: string; userIds?
   if (missing) return null;
   const shown = (rows ?? []).filter((r) => (!client || r.client_id === client) && (!userIds || userIds.includes(r.user_id)));
   const hourly = shown.some((r) => typeof r.comment_hourly_limit === 'number');
+  const replies = shown.some((r) => typeof r.reply_limit === 'number');
   const byClient = new Map<string, MemberLimit[]>();
   for (const r of shown) byClient.set(r.client_id, [...(byClient.get(r.client_id) ?? []), r]);
 
   return (
     <Card
       title="Daily limits"
-      description="How many connection requests and comments each member may send a day. Members cannot change these themselves."
+      description="How many connection requests, comments and replies each member may send a day. Members cannot change these themselves."
       className="mb-6"
     >
       {error ? (
@@ -168,6 +192,11 @@ export function MemberLimitsCard({ client, userIds }: { client: string; userIds?
                     {hourly ? (
                       <th className="px-2 py-2 font-medium" title="At most this many comments in any 60 minutes">
                         Comments an hour
+                      </th>
+                    ) : null}
+                    {replies ? (
+                      <th className="px-2 py-2 font-medium" title="Replies to comments, counted separately from comments">
+                        Replies a day
                       </th>
                     ) : null}
                     <th className="px-4 py-2" />
@@ -251,6 +280,23 @@ export function MyLimitsCard() {
               : 'Counted over the last 24 hours.'}
           </p>
         </div>
+        {typeof me.reply_limit === 'number' ? (
+          <div>
+            <p className="text-xs text-slate-500">Comment replies</p>
+            <p className="text-2xl font-semibold tabular-nums text-slate-900">
+              {typeof me.replies_today === 'number' ? (
+                <>
+                  {me.replies_today} <span className="text-base font-normal text-slate-500">of {me.reply_limit} today</span>
+                </>
+              ) : (
+                <>
+                  {me.reply_limit} <span className="text-base font-normal text-slate-500">a day</span>
+                </>
+              )}
+            </p>
+            <p className="mt-1 text-xs text-slate-600">Counted separately from comments. Starts again at {resetText(me.tz)}.</p>
+          </div>
+        ) : null}
       </div>
       <p className="mt-3 text-xs text-slate-500">
         Your day follows “Your time zone” below. Need a different limit? Ask your manager.
