@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ChartCard, ColumnChart } from '../components/charts';
 import { MemberLimitsCard } from '../components/Limits';
+import { MemberReplyCard } from '../components/MemberReplyCard';
 import { EmptyState, ErrorState, PageHeader, SkeletonCards } from '../components/ui';
 import { formatDateTime } from '../lib/format';
 import { guessTimeZone } from '../lib/automation';
@@ -187,6 +188,7 @@ function TeamDetails({
             );
           })}
           {showLimits ? <div id="daily-limits"><MemberLimitsCard client={client} userIds={limitUsers} /></div> : null}
+          {showLimits ? <MemberReplyCard client={client} userIds={limitUsers} /> : null}
           <p className="text-xs text-slate-500">
             Counts are people, not messages (someone who got two follow-ups counts once). “Status now”, failed, queued and “to approve”
             are right now; everything else is for the dates chosen. Time saved assumes by hand: 3 min a profile, 2 an invite, 3 a
@@ -506,6 +508,7 @@ export function TeamPage() {
             <div id="daily-limits">
               <MemberLimitsCard client={client} />
             </div>
+            <MemberReplyCard client={client} />
           </>
         ) : (
           <>
