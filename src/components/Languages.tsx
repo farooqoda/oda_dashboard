@@ -63,7 +63,7 @@ export function LanguagePickers({ show = 'translate', className = '' }: { show?:
  * The text in "my language", under a draft. Nothing when translations are off, the text is empty,
  * or it is already in my language. `lang`: the language the text was written in, if known.
  */
-export function Translation({ text, lang }: { text: string | null | undefined; lang?: string | null }) {
+export function Translation({ text, lang, sameNote }: { text: string | null | undefined; lang?: string | null; sameNote?: boolean }) {
   const { user } = useAuth();
   const { settings } = useLanguageSettings(user?.id);
   const target = settings?.my_language ?? '';
@@ -98,11 +98,42 @@ export function Translation({ text, lang }: { text: string | null | undefined; l
     };
   }, [skip, user, target, src]);
   if (skip) return null;
-  if (out === '') return null; // already in my language
+  if (out === '') return sameNote ? <p className="mt-1.5 text-xs text-slate-500">Already in {target}.</p> : null; // already in my language
   return (
     <div className="mt-1.5 rounded-md border border-dashed border-slate-300 bg-slate-50/70 px-3 py-2 text-xs text-slate-600" aria-label={`Translation in ${target}`}>
       <span className="font-medium text-slate-500">🔁 {target}: </span>
-      {out ? <span className="whitespace-pre-wrap">{out}</span> : waiting ? <span className="italic text-slate-400">translating…</span> : <span className="italic text-slate-400">translation not available right now</span>}
+      {out ? <span className="whitespace-pre-wrap" dir="auto">{out}</span> : waiting ? <span className="italic text-slate-400">translating…</span> : <span className="italic text-slate-400">translation not available right now</span>}
+    </div>
+  );
+}
+
+/**
+ * A post's text in "my language", only when asked (7 Dec 2026): a button under the post. Translating every post
+ * automatically would spend AI on posts nobody reads, so this waits for a click.
+ */
+export function PostTranslation({ text }: { text: string | null | undefined }) {
+  const { user } = useAuth();
+  const { settings, missing } = useLanguageSettings(user?.id);
+  const [open, setOpen] = useState(false);
+  const target = settings?.my_language ?? '';
+  const src = (text ?? '').trim();
+  if (!user || !src || missing || !settings) return null;
+  if (!target) {
+    return <p className="mt-1 text-[11px] text-slate-500">To translate posts, choose a language in “Translate for me into” above.</p>;
+  }
+  if (!open) {
+    return (
+      <button type="button" className="btn-ghost mt-1 px-0 text-xs" onClick={() => setOpen(true)}>
+        🔁 Translate post into {target}
+      </button>
+    );
+  }
+  return (
+    <div>
+      <Translation text={src} sameNote />
+      <button type="button" className="btn-ghost mt-1 px-0 text-xs" onClick={() => setOpen(false)}>
+        Hide translation
+      </button>
     </div>
   );
 }
