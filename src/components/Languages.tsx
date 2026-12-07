@@ -112,14 +112,42 @@ export function Translation({ text, lang, sameNote }: { text: string | null | un
  * automatically would spend AI on posts nobody reads, so this waits for a click.
  */
 export function PostTranslation({ text }: { text: string | null | undefined }) {
-  const { user } = useAuth();
+  const { user, clientId } = useAuth();
   const { settings, missing } = useLanguageSettings(user?.id);
   const [open, setOpen] = useState(false);
+  const [err, setErr] = useState<FriendlyError | null>(null);
   const target = settings?.my_language ?? '';
   const src = (text ?? '').trim();
   if (!user || !src || missing || !settings) return null;
   if (!target) {
-    return <p className="mt-1 text-[11px] text-slate-500">To translate posts, choose a language in “Translate for me into” above.</p>;
+    // no translation language yet: choose it right here (the same setting as "Translate for me into")
+    return (
+      <div className="mt-1">
+        <label className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+          🔁 Translate post into
+          <select
+            className="input w-auto py-0.5 text-xs"
+            aria-label="Translate post into"
+            defaultValue=""
+            onChange={(e) => {
+              const v = e.target.value;
+              if (!v) return;
+              setErr(null);
+              void saveLanguageSetting(user.id, clientId, { my_language: v }).then((x) => {
+                if (x) setErr(x);
+                else setOpen(true);
+              });
+            }}
+          >
+            <option value="">choose a language…</option>
+            {ALL_LANGUAGES.map((l) => (
+              <option key={l}>{l}</option>
+            ))}
+          </select>
+        </label>
+        {err ? <InlineError error={err} title="Not saved" /> : null}
+      </div>
+    );
   }
   if (!open) {
     return (
