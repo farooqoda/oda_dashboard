@@ -1,4 +1,4 @@
-import { LanguagePickers, Translation } from '../components/Languages';
+import { LanguagePickers, PostTranslation, Translation } from '../components/Languages';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CommentRepliesView } from '../components/CommentReplies';
@@ -297,6 +297,7 @@ function CommentRow({
                   {showPost ? 'Show less' : 'Show full post'}
                 </button>
               ) : null}
+              <PostTranslation text={postText} />
             </div>
           </div>
         </div>

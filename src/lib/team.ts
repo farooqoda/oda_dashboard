@@ -155,3 +155,31 @@ export function minutesSaved(r: Partial<Record<keyof ActivityRow, unknown>>): nu
   for (const [k, per] of Object.entries(MINUTES_BY_HAND)) m += (Number(r[k as keyof ActivityRow]) || 0) * (per ?? 0);
   return m;
 }
+
+/** 7 Dec 2026: Autopilot per member per day — run time (logged from 7 Dec), runs, posts found, people, leads, synced. */
+export interface ApDailyRow {
+  user_id: string;
+  email: string | null;
+  client_id: string;
+  day: string;
+  run_minutes: number;
+  runs: number;
+  posts: number;
+  people: number;
+  leads: number;
+  synced: number;
+}
+export async function loadApDaily(
+  from: string,
+  to: string,
+  client: string | null,
+  tz: string,
+): Promise<{ data: ApDailyRow[] | null; error: FriendlyError | null; missing?: boolean }> {
+  if (!supabase) return { data: null, error: notConfigured };
+  const { data, error } = await supabase.rpc('gab_team_ap_daily', { p_from: from, p_to: to, p_client: client, p_tz: tz });
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883') return { data: null, error: null, missing: true };
+    return { data: null, error: toFriendlyError(error) };
+  }
+  return { data: (data as ApDailyRow[]) ?? [], error: null };
+}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ChartCard, ColumnChart } from '../components/charts';
 import { MemberLimitsCard } from '../components/Limits';
+import { AutopilotDailyCard } from '../components/AutopilotDaily';
 import { EmptyState, ErrorState, PageHeader, SkeletonCards } from '../components/ui';
 import { formatDateTime } from '../lib/format';
 import { guessTimeZone } from '../lib/automation';
@@ -24,7 +25,25 @@ import { loadMyAgencies } from '../lib/agency';
 import { DAY, NUM, PRESETS, bucket, hours, pct, preset, sum } from '../lib/teamStats';
 
 
-function health(m: { safety_paused_until: string | null; license_status: string | null; expiry_date: string | null; ext_seen_at: string | null; ext_auto: { ms?: boolean } | null; queued: number; failed: number; to_approve: number }) {
+// 7 Dec 2026: flag members on an older extension than the newest one seen in the team
+function verParts(v: string | null | undefined) {
+  return String(v ?? '').split('.').map((x) => parseInt(x, 10) || 0);
+}
+export function cmpVersion(a: string | null | undefined, b: string | null | undefined) {
+  const x = verParts(a), y = verParts(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+export function latestVersion(rows: { ext_version?: string | null }[]): string | null {
+  let best: string | null = null;
+  for (const r of rows) if (r.ext_version && (!best || cmpVersion(r.ext_version, best) > 0)) best = r.ext_version;
+  return best;
+}
+
+function health(m: { ext_version?: string | null; safety_paused_until: string | null; license_status: string | null; expiry_date: string | null; ext_seen_at: string | null; ext_auto: { ms?: boolean } | null; queued: number; failed: number; to_approve: number }, latest?: string | null) {
   const out: { text: string; tone: string }[] = [];
   const now = Date.now();
   if (m.safety_paused_until && new Date(m.safety_paused_until).getTime() > now) out.push({ text: '🛑 Paused (LinkedIn warning)', tone: 'bg-red-100 text-red-900' });
@@ -33,6 +52,9 @@ function health(m: { safety_paused_until: string | null; license_status: string 
   const seen = m.ext_seen_at ? new Date(m.ext_seen_at).getTime() : 0;
   if (!seen) out.push({ text: 'Extension not seen yet', tone: 'bg-slate-100 text-slate-700' });
   else if (now - seen > 2 * DAY) out.push({ text: `Extension last seen ${Math.floor((now - seen) / DAY)} days ago`, tone: 'bg-amber-100 text-amber-900' });
+  if (latest && m.ext_version && cmpVersion(m.ext_version, latest) < 0) {
+    out.push({ text: `Old extension v${m.ext_version} (newest v${latest})`, tone: 'bg-amber-100 text-amber-900' });
+  }
   if (m.queued && seen && m.ext_auto?.ms !== true) out.push({ text: '⚡ auto-start off', tone: 'bg-amber-100 text-amber-900' });
   if (m.failed) out.push({ text: `${m.failed} failed`, tone: 'bg-red-50 text-red-800' });
   if (m.to_approve) out.push({ text: `${m.to_approve} to approve`, tone: 'bg-sky-100 text-sky-900' });
@@ -52,7 +74,7 @@ function Pills({ items }: { items: { text: string; tone: string }[] }) {
   );
 }
 
-function MemberTable({ rows }: { rows: ActivityRow[] }) {
+function MemberTable({ rows, latest }: { rows: ActivityRow[]; latest?: string | null }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[1100px] text-sm">
@@ -87,7 +109,7 @@ function MemberTable({ rows }: { rows: ActivityRow[] }) {
               ))}
               <td className="px-2 py-3 text-right tabular-nums">{hours(minutesSaved(m))}</td>
               <td className="px-4 py-3">
-                <Pills items={health(m)} />
+                <Pills items={health(m, latest)} />
               </td>
             </tr>
           ))}
@@ -108,7 +130,15 @@ function TeamDetails({
   showChart,
   showLimits,
   limitUsers,
+  latest,
+  from,
+  to,
+  tz,
 }: {
+  latest?: string | null;
+  from: string;
+  to: string;
+  tz: string;
   rows: ActivityRow[];
   daily: DailyRow[];
   admin: boolean;
@@ -182,10 +212,11 @@ function TeamDetails({
                     {t.invites} invites · {t.messages} messages · {t.followups} follow-ups · {t.replies} replies · <b>{hours(minutesSaved(t))} saved</b>
                   </p>
                 </header>
-                <MemberTable rows={members} />
+                <MemberTable rows={members} latest={latest} />
               </section>
             );
           })}
+          <AutopilotDailyCard from={from} to={to} client={client || null} tz={tz} userIds={limitUsers} />
           {showLimits ? <div id="daily-limits"><MemberLimitsCard client={client} userIds={limitUsers} /></div> : null}
           <p className="text-xs text-slate-500">
             Counts are people, not messages (someone who got two follow-ups counts once). “Status now”, failed, queued and “to approve”
@@ -212,6 +243,7 @@ function MembersList({
   onOpen: (key: string) => void;
   onCombine: (keys: string[] | null) => void;
 }) {
+  const latest = latestVersion(rows);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
   const shown = rows.filter((m) => {
@@ -306,7 +338,7 @@ function MembersList({
                   <td className="px-2 py-3 text-right tabular-nums">{Number(m.replies) || 0}</td>
                   <td className="px-2 py-3 text-right tabular-nums">{hours(minutesSaved(m))}</td>
                   <td className="px-2 py-3">
-                    <Pills items={health(m)} />
+                    <Pills items={health(m, latest)} />
                   </td>
                   <td className="px-4 py-3 text-right">
                     <button type="button" className="btn-secondary px-3 py-1 text-xs" onClick={() => onOpen(k)}>
@@ -503,6 +535,7 @@ export function TeamPage() {
               onCombine={(keys) => setView(keys ? { mode: 'some', keys } : { mode: 'all', keys: [] })}
             />
             <p className="mb-6 text-xs text-slate-500">Numbers are for the dates chosen above; “Status now” is right now.</p>
+            <AutopilotDailyCard from={from} to={to} client={client || null} tz={tz} />
             <div id="daily-limits">
               <MemberLimitsCard client={client} />
             </div>
@@ -525,6 +558,10 @@ export function TeamPage() {
               <p className="mb-4 text-xs text-slate-500">The day-by-day chart is on the “Everyone together” view.</p>
             ) : null}
             <TeamDetails
+              latest={latestVersion(rows)}
+              from={from}
+              to={to}
+              tz={tz}
               rows={shownRows}
               daily={daily}
               admin={admin}
