@@ -15,6 +15,9 @@ export interface MemberLimit {
   /** Replies have their own daily limit (3 Dec 2026; may be missing before the SQL runs) */
   reply_limit?: number;
   replies_today?: number;
+  /** People collected from posts (likes, comments); counted from midnight UTC (8 Dec 2026) */
+  engagers_limit?: number;
+  engagers_today?: number;
 }
 export interface MyLimits {
   invite_quota: number;
@@ -27,12 +30,15 @@ export interface MyLimits {
   comments_today?: number;
   reply_limit?: number;
   replies_today?: number;
+  engagers_limit?: number;
+  engagers_today?: number;
 }
 
 export const INVITE_RANGE = [1, 100] as const;
 export const COMMENT_RANGE = [1, 50] as const;
 export const COMMENT_HOUR_RANGE = [1, 50] as const;
 export const REPLY_RANGE = [1, 50] as const;
+export const ENGAGERS_RANGE = [1, 1000] as const;
 
 type Result<T> = { data: T; error: null; missing?: false } | { data: null; error: FriendlyError | null; missing?: boolean };
 const notConfigured = (): Result<never> => ({ data: null, error: { message: supabaseConfigError ?? 'Not configured', hint: null, code: 'CONFIG' } });
@@ -58,6 +64,14 @@ export async function saveMemberLimits(userId: string, invites: number, comments
 export async function saveReplyLimit(userId: string, perDay: number): Promise<FriendlyError | null> {
   if (!supabase) return notConfigured().error;
   const { error } = await supabase.rpc('gab_set_member_reply_limit', { p_user: userId, p_replies: perDay });
+  if (!error) return null;
+  return { message: error.message, hint: null, code: error.code ?? null };
+}
+
+/** People collected from posts a day (separate call). */
+export async function saveEngagersLimit(userId: string, perDay: number): Promise<FriendlyError | null> {
+  if (!supabase) return notConfigured().error;
+  const { error } = await supabase.rpc('gab_set_member_engagers_limit', { p_user: userId, p_engagers: perDay });
   if (!error) return null;
   return { message: error.message, hint: null, code: error.code ?? null };
 }
