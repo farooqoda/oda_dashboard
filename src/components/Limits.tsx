@@ -5,12 +5,14 @@ import {
   COMMENT_RANGE,
   INVITE_RANGE,
   REPLY_RANGE,
+  ENGAGERS_RANGE,
   loadMemberLimits,
   loadMyLimits,
   resetText,
   saveCommentHourly,
   saveMemberLimits,
   saveReplyLimit,
+  saveEngagersLimit,
   validLimit,
   type MemberLimit,
   type MyLimits,
@@ -27,6 +29,8 @@ function LimitRow({ m, onSaved }: { m: MemberLimit; onSaved: (m: MemberLimit) =>
   const [hr, setHr] = useState(String(m.comment_hourly_limit ?? 10));
   const hasReply = typeof m.reply_limit === 'number';
   const [rep, setRep] = useState(String(m.reply_limit ?? 20));
+  const hasEng = typeof m.engagers_limit === 'number';
+  const [eng, setEng] = useState(String(m.engagers_limit ?? 400));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<FriendlyError | null>(null);
   const [saved, setSaved] = useState(false);
@@ -34,24 +38,27 @@ function LimitRow({ m, onSaved }: { m: MemberLimit; onSaved: (m: MemberLimit) =>
   const c = validLimit(com, COMMENT_RANGE);
   const h = hasHourly ? validLimit(hr, COMMENT_HOUR_RANGE) : 10;
   const rp = hasReply ? validLimit(rep, REPLY_RANGE) : 20;
+  const eg = hasEng ? validLimit(eng, ENGAGERS_RANGE) : 400;
   const hourDirty = hasHourly && hr !== String(m.comment_hourly_limit);
   const replyDirty = hasReply && rep !== String(m.reply_limit);
+  const engDirty = hasEng && eng !== String(m.engagers_limit);
   const dayDirty = inv !== String(m.invite_quota) || com !== String(m.comment_limit);
-  const dirty = dayDirty || hourDirty || replyDirty;
+  const dirty = dayDirty || hourDirty || replyDirty || engDirty;
   const who = m.email ?? m.user_id;
 
   const save = async () => {
-    if (i === null || c === null || h === null || rp === null) return;
+    if (i === null || c === null || h === null || rp === null || eg === null) return;
     setBusy(true);
     setErr(null);
     setSaved(false);
     const e = dayDirty ? await saveMemberLimits(m.user_id, i, c) : null;
     const e2 = !e && hourDirty ? await saveCommentHourly(m.user_id, h) : null;
     const e3 = !e && !e2 && replyDirty ? await saveReplyLimit(m.user_id, rp) : null;
+    const e4 = !e && !e2 && !e3 && engDirty ? await saveEngagersLimit(m.user_id, eg) : null;
     setBusy(false);
-    if (e || e2 || e3) return setErr((e || e2 || e3)!);
+    if (e || e2 || e3 || e4) return setErr((e || e2 || e3 || e4)!);
     setSaved(true);
-    onSaved({ ...m, invite_quota: i, comment_limit: c, ...(hasHourly ? { comment_hourly_limit: h } : {}), ...(hasReply ? { reply_limit: rp } : {}) });
+    onSaved({ ...m, invite_quota: i, comment_limit: c, ...(hasHourly ? { comment_hourly_limit: h } : {}), ...(hasReply ? { reply_limit: rp } : {}), ...(hasEng ? { engagers_limit: eg } : {}) });
   };
 
   return (
@@ -125,12 +132,28 @@ function LimitRow({ m, onSaved }: { m: MemberLimit; onSaved: (m: MemberLimit) =>
           {typeof m.replies_today === 'number' ? <p className="mt-1 text-[11px] text-slate-500">{m.replies_today} today</p> : null}
         </td>
       ) : null}
+      {hasEng ? (
+        <td className="px-2 py-3">
+          <input
+            className="input w-20 py-1 text-right tabular-nums"
+            inputMode="numeric"
+            aria-label={`Engagers a day for ${who}`}
+            value={eng}
+            onChange={(e) => {
+              setEng(e.target.value);
+              setSaved(false);
+            }}
+          />
+          {eg === null ? <p className="mt-1 text-[11px] text-red-700">1 to 1000</p> : null}
+          {typeof m.engagers_today === 'number' ? <p className="mt-1 text-[11px] text-slate-500">{m.engagers_today} today</p> : null}
+        </td>
+      ) : null}
       <td className="px-4 py-3">
         <button
           type="button"
           className="btn-secondary py-1"
           aria-label={`Save limits for ${who}`}
-          disabled={!dirty || busy || i === null || c === null || h === null || rp === null}
+          disabled={!dirty || busy || i === null || c === null || h === null || rp === null || eg === null}
           onClick={() => void save()}
         >
           {busy ? 'Saving…' : 'Save'}
@@ -159,13 +182,14 @@ export function MemberLimitsCard({ client, userIds }: { client: string; userIds?
   const shown = (rows ?? []).filter((r) => (!client || r.client_id === client) && (!userIds || userIds.includes(r.user_id)));
   const hourly = shown.some((r) => typeof r.comment_hourly_limit === 'number');
   const replies = shown.some((r) => typeof r.reply_limit === 'number');
+  const engagers = shown.some((r) => typeof r.engagers_limit === 'number');
   const byClient = new Map<string, MemberLimit[]>();
   for (const r of shown) byClient.set(r.client_id, [...(byClient.get(r.client_id) ?? []), r]);
 
   return (
     <Card
       title="Daily limits"
-      description="How many connection requests, comments and replies each member may send a day. Members cannot change these themselves."
+      description="How many connection requests, comments and replies each member may send, and how many post engagers they may collect, a day. Members cannot change these themselves."
       className="mb-6"
     >
       {error ? (
@@ -197,6 +221,11 @@ export function MemberLimitsCard({ client, userIds }: { client: string; userIds?
                     {replies ? (
                       <th className="px-2 py-2 font-medium" title="Replies to comments, counted separately from comments">
                         Replies a day
+                      </th>
+                    ) : null}
+                    {engagers ? (
+                      <th className="px-2 py-2 font-medium" title="People collected from posts (likes and comments), counted from midnight UTC">
+                        Engagers a day
                       </th>
                     ) : null}
                     <th className="px-4 py-2" />
@@ -295,6 +324,15 @@ export function MyLimitsCard() {
               )}
             </p>
             <p className="mt-1 text-xs text-slate-600">Counted separately from comments. Starts again at {resetText(me.tz)}.</p>
+          </div>
+        ) : null}
+        {typeof me.engagers_limit === 'number' ? (
+          <div>
+            <p className="text-xs text-slate-500">Post engagers collected</p>
+            <p className="text-2xl font-semibold tabular-nums text-slate-900">
+              {me.engagers_today ?? 0} <span className="text-base font-normal text-slate-500">of {me.engagers_limit} today</span>
+            </p>
+            <p className="mt-1 text-xs text-slate-600">People read from posts (likes and comments). Starts again at midnight UTC.</p>
           </div>
         ) : null}
       </div>
