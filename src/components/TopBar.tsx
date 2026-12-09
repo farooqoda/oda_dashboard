@@ -3,7 +3,8 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../data/AuthProvider';
 import { useExtensionTask } from '../lib/extensionBridge';
 import { firstNameOf, fullNameOf, userInitials } from '../lib/person';
-import { useIsManager } from '../lib/team';
+import { amPlatformAdmin, useIsManager } from '../lib/team';
+import { ROUTE_FEATURE, useFeatures } from '../lib/features';
 import { BrandLogo } from './Brand';
 import { Bell } from './Today';
 import { ThemeChooser, ThemeToggle } from './ThemeToggle';
@@ -52,7 +53,13 @@ function AccountMenu() {
   const { user, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [platformAdmin, setPlatformAdmin] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (user) void amPlatformAdmin().then((a) => { if (!cancelled) setPlatformAdmin(a); });
+    return () => { cancelled = true; };
+  }, [user]);
   const location = useLocation();
 
   useEffect(() => setOpen(false), [location.pathname]);
@@ -94,6 +101,11 @@ function AccountMenu() {
           <Link to="/settings" className="block rounded-xl px-3 py-2 text-sm text-slate-800 hover:bg-slate-100">
             Settings
           </Link>
+          {platformAdmin ? (
+            <Link to="/team/features" className="block rounded-xl px-3 py-2 text-sm text-slate-800 hover:bg-slate-100">
+              Features per account
+            </Link>
+          ) : null}
           <button
             type="button"
             disabled={signingOut}
@@ -116,7 +128,12 @@ export function TopBar() {
   const location = useLocation();
   useEffect(() => setMenuOpen(false), [location.pathname]);
   const manager = useIsManager();
-  const nav = manager ? [...NAV, { to: '/team', label: 'Team', end: false }] : NAV;
+  const { has } = useFeatures();
+  // pages the account's plan does not include are left out of the menu
+  const nav = (manager ? [...NAV, { to: '/team', label: 'Team', end: false }] : NAV).filter((item) => {
+    const f = ROUTE_FEATURE[item.to];
+    return !f || has(f);
+  });
 
   const pill = ({ isActive }: { isActive: boolean }) =>
     `whitespace-nowrap rounded-full px-2.5 py-2 text-sm transition-colors min-[1700px]:px-3.5 ${
