@@ -30,6 +30,7 @@ import { AgencyBoxPage } from './pages/AgencyBoxPage';
 import { ClientReportPage } from './pages/ClientReportPage';
 import { FeaturesAdminPage } from './pages/FeaturesAdminPage';
 import { FeatureGate } from './components/FeatureGate';
+import { ListsPage } from './pages/ListsPage';
 
 function Shell() {
   return (
@@ -46,6 +47,8 @@ function Shell() {
             <Route path="/comments" element={<FeatureGate feature="comments"><CommentsPage /></FeatureGate>} />
             <Route path="/prompts" element={<FeatureGate feature="prompts"><PromptsPage /></FeatureGate>} />
             <Route path="/bulk-leads" element={<FeatureGate feature="people_search"><BulkLeadsPage /></FeatureGate>} />
+            <Route path="/lists" element={<FeatureGate feature="lead_lists"><ListsPage /></FeatureGate>} />
+            <Route path="/lists/:id" element={<FeatureGate feature="lead_lists"><ListsPage /></FeatureGate>} />
             <Route path="/publish" element={<FeatureGate feature="publish"><PublishPage /></FeatureGate>} />
             <Route path="/analytics" element={<FeatureGate feature="analytics"><AnalyticsPage /></FeatureGate>} />
             <Route path="/settings" element={<SettingsPage />} />

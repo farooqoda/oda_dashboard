@@ -42,6 +42,7 @@ export const ROUTE_FEATURE: Record<string, FeatureKey> = {
   '/analytics': 'analytics',
   '/team': 'team',
   '/agency': 'agency',
+  '/lists': 'lead_lists',
 };
 
 export type FeatureMap = Partial<Record<FeatureKey, boolean>>;
