@@ -28,6 +28,8 @@ import { SendersPage } from './pages/SendersPage';
 import { AgencyPage } from './pages/AgencyPage';
 import { AgencyBoxPage } from './pages/AgencyBoxPage';
 import { ClientReportPage } from './pages/ClientReportPage';
+import { FeaturesAdminPage } from './pages/FeaturesAdminPage';
+import { FeatureGate } from './components/FeatureGate';
 
 function Shell() {
   return (
@@ -37,22 +39,23 @@ function Shell() {
         <main className="mx-auto max-w-[1600px] px-4 pb-10 pt-6 sm:px-6 lg:px-8">
           <Routes>
             <Route path="/" element={<DashboardPage />} />
-            <Route path="/leads" element={<LeadsPage />} />
-            <Route path="/outreach" element={<OutreachPage />} />
-            <Route path="/posts" element={<PostsPage />} />
-            <Route path="/autopilot" element={<AutopilotPage />} />
-            <Route path="/comments" element={<CommentsPage />} />
-            <Route path="/prompts" element={<PromptsPage />} />
-            <Route path="/bulk-leads" element={<BulkLeadsPage />} />
-            <Route path="/publish" element={<PublishPage />} />
-            <Route path="/analytics" element={<AnalyticsPage />} />
+            <Route path="/leads" element={<FeatureGate feature="find_people"><LeadsPage /></FeatureGate>} />
+            <Route path="/outreach" element={<FeatureGate feature="message_studio"><OutreachPage /></FeatureGate>} />
+            <Route path="/posts" element={<FeatureGate feature="conversations"><PostsPage /></FeatureGate>} />
+            <Route path="/autopilot" element={<FeatureGate feature="autopilot"><AutopilotPage /></FeatureGate>} />
+            <Route path="/comments" element={<FeatureGate feature="comments"><CommentsPage /></FeatureGate>} />
+            <Route path="/prompts" element={<FeatureGate feature="prompts"><PromptsPage /></FeatureGate>} />
+            <Route path="/bulk-leads" element={<FeatureGate feature="people_search"><BulkLeadsPage /></FeatureGate>} />
+            <Route path="/publish" element={<FeatureGate feature="publish"><PublishPage /></FeatureGate>} />
+            <Route path="/analytics" element={<FeatureGate feature="analytics"><AnalyticsPage /></FeatureGate>} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/team" element={<TeamPage />} />
             <Route path="/team/manage" element={<ManageTeamsPage />} />
+            <Route path="/team/features" element={<FeaturesAdminPage />} />
             <Route path="/team/website-chat" element={<WebsiteChatPage />} />
             <Route path="/team/customers" element={<CustomersPage />} />
             <Route path="/team/senders" element={<SendersPage />} />
-            <Route path="/agency" element={<AgencyPage />} />
+            <Route path="/agency" element={<FeatureGate feature="agency"><AgencyPage /></FeatureGate>} />
             <Route path="/agency/report/:clientId" element={<ClientReportPage />} />
             <Route path="/agency/box" element={<AgencyBoxPage />} />
             <Route path="*" element={<NotFoundPage />} />
