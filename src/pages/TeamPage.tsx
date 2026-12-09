@@ -429,6 +429,9 @@ export function TeamPage() {
               <Link to="/team/website-chat" className="btn-secondary">
                 Website chat
               </Link>
+              <Link to="/team/features" className="btn-secondary">
+                Features
+              </Link>
               <Link to="/team/manage" className="btn-primary">
                 Manage teams
               </Link>
