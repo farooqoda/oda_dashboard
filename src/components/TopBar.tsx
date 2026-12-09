@@ -15,6 +15,7 @@ const NAV = [
   { to: '/bulk-leads', label: 'People Search', end: false },
   { to: '/outreach', label: 'Message Studio', end: false },
   { to: '/posts', label: 'Conversations', end: false },
+  { to: '/lists', label: 'Lists', end: false },
   { to: '/autopilot', label: 'Autopilot', end: false },
   { to: '/comments', label: 'Comments', end: false },
   { to: '/publish', label: 'Publish', end: false },
