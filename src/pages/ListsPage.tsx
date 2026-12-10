@@ -14,6 +14,9 @@ import {
   canReadListMessages,
   isListManager,
   loadListMembers,
+  loadWorkspaces,
+  setListWorkspace,
+  type Workspace,
   unassignList,
   withWhom,
   type ListMember,
@@ -62,6 +65,15 @@ function ListsIndex() {
   const [desc, setDesc] = useState('');
   const [busy, setBusy] = useState(false);
   const [createErr, setCreateErr] = useState<FriendlyError | null>(null);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [ws, setWs] = useState('');
+  useEffect(() => {
+    void loadWorkspaces().then((r) => {
+      const list = r.data ?? [];
+      setWorkspaces(list);
+      setWs((cur) => cur || (list.find((w) => w.mine) ?? list[0])?.client_id || '');
+    });
+  }, []);
 
   const load = useCallback(async () => {
     setLists(null);
@@ -79,7 +91,7 @@ function ListsIndex() {
   const create = async () => {
     setBusy(true);
     setCreateErr(null);
-    const r = await createList(name.trim(), desc.trim());
+    const r = await createList(name.trim(), desc.trim(), ws || null);
     setBusy(false);
     if (r.error) return setCreateErr(r.error);
     navigate(`/lists/${r.data}`);
@@ -102,6 +114,16 @@ function ListsIndex() {
             <span className="label">What is it for (optional)</span>
             <input className="input" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Engagers of AI automation posts" />
           </label>
+          {workspaces.length > 1 ? (
+            <label className="flex flex-col gap-1">
+              <span className="label">Workspace</span>
+              <select className="input max-w-[240px]" value={ws} onChange={(e) => setWs(e.target.value)} aria-label="Workspace">
+                {workspaces.map((w) => (
+                  <option key={w.client_id} value={w.client_id}>{w.client_name}{w.mine ? ' (yours)' : ''} · {w.members} {w.members === 1 ? 'member' : 'members'}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <button type="button" className="btn-primary" disabled={busy || !name.trim()} onClick={() => void create()}>
             {busy ? 'Creating…' : 'Create list'}
           </button>
@@ -350,6 +372,9 @@ function ListDetail({ id }: { id: string }) {
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState('');
   const [canRead, setCanRead] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [moveWs, setMoveWs] = useState('');
+  const [moveChoices, setMoveChoices] = useState<Workspace[]>([]);
   const { user } = useAuth();
   const myEmail = (user?.email ?? '').toLowerCase();
 
@@ -435,6 +460,24 @@ function ListDetail({ id }: { id: string }) {
     setRenaming(false);
     void load();
   };
+  const startMove = async () => {
+    setMoving((m) => !m);
+    const r = await loadWorkspaces();
+    setMoveChoices(r.data ?? []);
+    setMoveWs(list.client_id);
+  };
+  const move = async () => {
+    setBusy(true);
+    setActErr(null);
+    const r = await setListWorkspace(id, moveWs);
+    setBusy(false);
+    if (r.error) return setActErr(r.error);
+    setMoving(false);
+    setNote(`Moved to ${moveChoices.find((w) => w.client_id === moveWs)?.client_name ?? moveWs}.`);
+    setTeamTick((t) => t + 1);
+    void isListManager(id).then((x) => setManager(x.data === true));
+    void load();
+  };
   const download = () => {
     const safe = list.name.replace(/[^\w-]+/g, '_').slice(0, 60) || 'list';
     downloadCsv(`${safe}-${new Date().toISOString().slice(0, 10)}.csv`, listItemsToCsv(shown));
@@ -475,6 +518,7 @@ function ListDetail({ id }: { id: string }) {
           <>
             <Link to="/lists" className="btn-secondary">← All lists</Link>
             <button type="button" className="btn-secondary" onClick={() => { setRenaming((r) => !r); setNewName(list.name); }}>Rename</button>
+            {list.mine ? <button type="button" className="btn-secondary" onClick={() => void startMove()}>Move</button> : null}
             <button type="button" className="btn-secondary" disabled={busy} onClick={() => void archive()}>{list.archived_at ? 'Bring back' : 'Archive'}</button>
             <button type="button" className="btn-primary" disabled={!shown.length} onClick={download}>
               Download {shown.length === items.length ? 'list' : `${shown.length} shown`} (CSV)
@@ -486,6 +530,18 @@ function ListDetail({ id }: { id: string }) {
         <div className="card mb-4 flex flex-wrap items-center gap-2 p-3 text-sm">
           <input className="input w-72 py-1.5" value={newName} maxLength={80} onChange={(e) => setNewName(e.target.value)} aria-label="New name" />
           <button type="button" className="btn-primary" disabled={busy || !newName.trim()} onClick={() => void rename()}>Save name</button>
+        </div>
+      ) : null}
+      {moving ? (
+        <div className="card mb-4 flex flex-wrap items-center gap-2 p-3 text-sm">
+          <span className="text-slate-600">Workspace of this list:</span>
+          <select className="input max-w-[280px] py-1.5" value={moveWs} onChange={(e) => setMoveWs(e.target.value)} aria-label="Move to workspace">
+            {moveChoices.map((w) => (
+              <option key={w.client_id} value={w.client_id}>{w.client_name}{w.mine ? ' (yours)' : ''} · {w.members} {w.members === 1 ? 'member' : 'members'}</option>
+            ))}
+          </select>
+          <button type="button" className="btn-primary" disabled={busy || !moveWs || moveWs === list.client_id} onClick={() => void move()}>Move list</button>
+          <span className="text-xs text-slate-500">Team members are those of the list’s workspace. A list can no longer move once people from it were given to members.</span>
         </div>
       ) : null}
       {actErr ? <div className="mb-4"><InlineError error={actErr} title="Not done" /></div> : null}
@@ -565,7 +621,7 @@ function ListDetail({ id }: { id: string }) {
               <>
                 <select className="input py-1 text-xs" value={giveTo} onChange={(e) => setGiveTo(e.target.value)} aria-label="Give to member">
                   <option value="">Give to…</option>
-                  {(members ?? []).map((m) => <option key={m.member_id} value={m.member_id}>{m.email ?? m.member_id}</option>)}
+                  {(members ?? []).filter((m) => !m.pending).map((m) => <option key={m.member_id} value={m.member_id}>{m.email ?? m.member_id}</option>)}
                 </select>
                 <button type="button" className="btn-primary px-3 py-1 text-xs" disabled={busy || !giveTo} onClick={() => void give()}>
                   Give {picked.size}

@@ -26,7 +26,7 @@ export function ListTeam({ listId, unassigned, onChanged, members, setMembers, t
     if (r.error) return setErr(r.error);
     setErr(null);
     setMembers(r.data ?? []);
-    setPicked((p) => (p.size ? p : new Set((r.data ?? []).map((m) => m.member_id))));
+    setPicked((p) => (p.size ? p : new Set((r.data ?? []).filter((m) => !m.pending).map((m) => m.member_id))));
   }, [listId, setMembers]);
   useEffect(() => {
     void load();
@@ -48,13 +48,13 @@ export function ListTeam({ listId, unassigned, onChanged, members, setMembers, t
 
   const totalQuota = (members ?? []).filter((m) => picked.has(m.member_id)).reduce((a, m) => a + m.daily_quota, 0);
   return (
-    <Card title="👥 Team" description="Hand this list to your members. Each person goes to one member only, in the whole workspace; it lands in that member’s People Search, and their extension syncs and contacts it within their own LinkedIn limits.">
+    <Card title="👥 Team" description="Hand this list to your members. Each person goes to one member only, in the whole workspace; it lands in that member’s People Search, and their extension syncs and contacts it within their own LinkedIn limits. Members get an email within about 15 minutes.">
       {err ? <div className="mb-3"><InlineError error={err} title="Something went wrong" /></div> : null}
       {note ? <p className="mb-3 text-sm text-emerald-700">{note}</p> : null}
       {!members ? (
         <p className="text-sm text-slate-500">Loading members…</p>
       ) : members.length === 0 ? (
-        <p className="text-sm text-slate-500">This workspace has no members yet.</p>
+        <p className="text-sm text-slate-500">This workspace has no members yet. Add them on the Team page, or move this list to your team’s workspace (Move, at the top).</p>
       ) : (
         <>
           <div className="overflow-x-auto rounded-md border border-slate-200">
@@ -74,7 +74,15 @@ export function ListTeam({ listId, unassigned, onChanged, members, setMembers, t
                 </tr>
               </thead>
               <tbody>
-                {members.map((m) => (
+                {members.map((m) => m.pending ? (
+                  <tr key={'pending-' + m.email} className="border-b border-slate-100 text-slate-400 last:border-0">
+                    <td className="px-3 py-2" />
+                    <td className="px-2 py-2" colSpan={9}>
+                      {m.email} <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">invited, not signed up yet</span>
+                      <span className="ml-2 text-[11px]">Leads can be given once they create their account with this email.</span>
+                    </td>
+                  </tr>
+                ) : (
                   <tr key={m.member_id} className="border-b border-slate-100 last:border-0">
                     <td className="px-3 py-2">
                       <input type="checkbox" aria-label={`Share with ${m.email ?? m.member_id}`} checked={picked.has(m.member_id)}

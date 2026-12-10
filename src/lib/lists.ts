@@ -82,7 +82,18 @@ export interface PersonChoice {
 }
 
 export const loadLists = (archived = false) => call<LeadList[]>('gab_lists', { p_archived: archived });
-export const createList = (name: string, description?: string) => call<string>('gab_list_create', { p_name: name, p_description: description ?? null });
+export const createList = (name: string, description?: string, client?: string | null) =>
+  call<string>('gab_list_create', { p_name: name, p_description: description ?? null, p_client: client || null });
+
+/** Workspaces a list can live in: your own, and the ones you manage as team lead / agency admin. */
+export interface Workspace {
+  client_id: string;
+  client_name: string;
+  mine: boolean;
+  members: number;
+}
+export const loadWorkspaces = () => call<Workspace[]>('gab_list_workspaces');
+export const setListWorkspace = (list: string, client: string) => call<null>('gab_list_set_workspace', { p_list: list, p_client: client });
 export const updateList = (id: string, patch: { name?: string; description?: string; archived?: boolean }) =>
   call<null>('gab_list_update', { p_list: id, p_name: patch.name ?? null, p_description: patch.description ?? null, p_archived: patch.archived ?? null });
 export const loadListItems = (id: string) => call<ListItem[]>('gab_list_items', { p_list: id });
@@ -216,6 +227,8 @@ export interface ListMember {
   contacted: number;
   accepted: number;
   replied: number;
+  /** invited to the team but not signed up yet: cannot be given leads */
+  pending: boolean;
 }
 
 export interface AssignResult {
