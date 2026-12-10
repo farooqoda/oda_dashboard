@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Card, EmptyState, ErrorState, InlineError, PageHeader, SkeletonTable } from '../components/ui';
+import { ListRules } from '../components/ListRules';
 import { downloadCsv } from '../lib/csv';
 import { formatDate } from '../lib/format';
 import {
@@ -322,7 +323,7 @@ function ListDetail({ id }: { id: string }) {
   const [list, setList] = useState<LeadList | null | undefined>(undefined);
   const [items, setItems] = useState<ListItem[] | null>(null);
   const [error, setError] = useState<FriendlyError | null>(null);
-  const [panel, setPanel] = useState<'none' | 'posts' | 'people'>('none');
+  const [panel, setPanel] = useState<'none' | 'posts' | 'people' | 'rules'>('none');
   const [note, setNote] = useState('');
   const [kind, setKind] = useState('all');
   const [status, setStatus] = useState('all');
@@ -456,10 +457,14 @@ function ListDetail({ id }: { id: string }) {
         <button type="button" className={panel === 'people' ? 'btn-primary' : 'btn-secondary'} onClick={() => setPanel((p) => (p === 'people' ? 'none' : 'people'))}>
           + Add synced leads
         </button>
+        <button type="button" className={panel === 'rules' ? 'btn-primary' : 'btn-secondary'} onClick={() => setPanel((p) => (p === 'rules' ? 'none' : 'rules'))}>
+          ⚡ Rules
+        </button>
         {note ? <span className="self-center text-sm text-emerald-700">{note}</span> : null}
       </div>
       {panel === 'posts' ? <div className="mb-6"><AddFromPosts listId={id} onAdded={added} /></div> : null}
       {panel === 'people' ? <div className="mb-6"><AddFromPeople listId={id} onAdded={added} /></div> : null}
+      {panel === 'rules' ? <div className="mb-6"><ListRules listId={id} onAdded={added} /></div> : null}
 
       <section className="card" aria-label="People in the list">
         <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3 text-sm">
