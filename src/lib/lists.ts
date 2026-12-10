@@ -54,6 +54,10 @@ export interface ListItem {
   accepted_at: string | null;
   replied_at: string | null;
   in_lists: number;
+  assigned_to: string | null;
+  assigned_email: string | null;
+  lead_owner_email: string | null;
+  sync_status: string | null;
 }
 
 export interface PostChoice {
@@ -116,6 +120,7 @@ const COLUMNS: Array<{ header: string; get: (i: ListItem) => unknown }> = [
   { header: 'Post URL', get: (i) => i.post_url },
   { header: 'Came from', get: (i) => (i.source === 'engager' ? 'post engagers' : i.source === 'lead' ? 'Find People' : 'People Search') },
   { header: 'Status', get: (i) => outreachStatus(i) },
+  { header: 'With member', get: (i) => withWhom(i) },
   { header: 'Invite / message sent', get: (i) => i.sent_at },
   { header: 'Accepted', get: (i) => i.accepted_at },
   { header: 'Replied', get: (i) => i.replied_at },
@@ -194,4 +199,45 @@ export function describeRule(r: ListRule): string {
   if (r.headline_exclude) parts.push(`not ${r.headline_exclude}`);
   parts.push(r.scope === 'workspace' ? 'from the whole workspace' : 'from my own work');
   return parts.join(' · ');
+}
+
+// ---------------------------------------------------------------------------
+// Team: hand list people to members (team lead / agency admin)
+// ---------------------------------------------------------------------------
+export interface ListMember {
+  member_id: string;
+  email: string | null;
+  daily_quota: number;
+  sync_limit: number;
+  invites_today: number;
+  open_assigned: number;
+  assigned: number;
+  synced: number;
+  contacted: number;
+  accepted: number;
+  replied: number;
+}
+
+export interface AssignResult {
+  assigned: number;
+  skipped: number;
+  per_member: Record<string, number>;
+}
+
+export const isListManager = (list: string) => call<boolean>('gab_list_manager', { p_list: list });
+export const loadListMembers = (list: string) => call<ListMember[]>('gab_list_members', { p_list: list });
+/** member set: all to that member; otherwise shared among `members` (or everyone) by daily invite limit. items null = everyone not given out yet. */
+export const assignList = (list: string, opts: { items?: number[] | null; member?: string | null; members?: string[] | null; queue?: boolean }) =>
+  call<AssignResult>('gab_list_assign', {
+    p_list: list,
+    p_items: opts.items ?? null,
+    p_member: opts.member ?? null,
+    p_members: opts.members ?? null,
+    p_queue: opts.queue ?? true,
+  });
+export const unassignList = (list: string, items: number[]) => call<number>('gab_list_unassign', { p_list: list, p_items: items });
+
+/** Who works on this person: the member it was given to, or the member who already has them as a lead. */
+export function withWhom(i: ListItem): string | null {
+  return i.assigned_email ?? i.lead_owner_email ?? null;
 }

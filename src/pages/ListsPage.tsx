@@ -2,11 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Card, EmptyState, ErrorState, InlineError, PageHeader, SkeletonTable } from '../components/ui';
 import { ListRules } from '../components/ListRules';
+import { ListTeam } from '../components/ListTeam';
 import { downloadCsv } from '../lib/csv';
 import { formatDate } from '../lib/format';
 import {
   addPeopleToList,
   addPostsToList,
+  assignList,
+  isListManager,
+  loadListMembers,
+  unassignList,
+  withWhom,
+  type ListMember,
   createList,
   listItemsToCsv,
   loadListItems,
@@ -323,7 +330,12 @@ function ListDetail({ id }: { id: string }) {
   const [list, setList] = useState<LeadList | null | undefined>(undefined);
   const [items, setItems] = useState<ListItem[] | null>(null);
   const [error, setError] = useState<FriendlyError | null>(null);
-  const [panel, setPanel] = useState<'none' | 'posts' | 'people' | 'rules'>('none');
+  const [panel, setPanel] = useState<'none' | 'posts' | 'people' | 'rules' | 'team'>('none');
+  const [manager, setManager] = useState(false);
+  const [members, setMembers] = useState<ListMember[] | null>(null);
+  const [teamTick, setTeamTick] = useState(0);
+  const [giveTo, setGiveTo] = useState('');
+  const [who, setWho] = useState('all');
   const [note, setNote] = useState('');
   const [kind, setKind] = useState('all');
   const [status, setStatus] = useState('all');
@@ -345,6 +357,12 @@ function ListDetail({ id }: { id: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    void isListManager(id).then((r) => setManager(r.data === true));
+  }, [id]);
+  useEffect(() => {
+    if (manager) void loadListMembers(id).then((r) => { if (r.data) setMembers(r.data); });
+  }, [manager, id, teamTick]);
 
   const posts = useMemo(() => {
     const m = new Map<string, string>();
@@ -357,8 +375,9 @@ function ListDetail({ id }: { id: string }) {
       (kind === 'all' || (kind === 'other' ? !i.engagement_kind : i.engagement_kind === kind)) &&
       (status === 'all' || outreachStatus(i) === status) &&
       (post === 'all' || i.post_id === post) &&
+      (who === 'all' || (who === 'none' ? !withWhom(i) : i.assigned_to === who)) &&
       (!s || [i.full_name, i.headline, i.comment_text, i.post_author].some((v) => (v ?? '').toLowerCase().includes(s))));
-  }, [items, kind, status, post, q]);
+  }, [items, kind, status, post, q, who]);
   const counts = useMemo(() => {
     const c = { total: 0, commenters: 0, likers: 0, contacted: 0, accepted: 0, replied: 0, fresh: 0 };
     for (const i of items ?? []) {
@@ -413,6 +432,30 @@ function ListDetail({ id }: { id: string }) {
     const safe = list.name.replace(/[^\w-]+/g, '_').slice(0, 60) || 'list';
     downloadCsv(`${safe}-${new Date().toISOString().slice(0, 10)}.csv`, listItemsToCsv(shown));
   };
+  const give = async () => {
+    if (!giveTo) return;
+    setBusy(true);
+    setActErr(null);
+    const r = await assignList(id, { items: [...picked], member: giveTo });
+    setBusy(false);
+    if (r.error) return setActErr(r.error);
+    setPicked(new Set());
+    setNote(`${r.data.assigned} given to ${members?.find((m) => m.member_id === giveTo)?.email ?? 'the member'}.${r.data.skipped ? ` ${r.data.skipped} skipped — already with a member or already a lead.` : ''}`);
+    setTeamTick((t) => t + 1);
+    void load();
+  };
+  const takeBack = async () => {
+    setBusy(true);
+    setActErr(null);
+    const r = await unassignList(id, [...picked]);
+    setBusy(false);
+    if (r.error) return setActErr(r.error);
+    setPicked(new Set());
+    setNote(`${r.data ?? 0} taken back. People already synced or contacted stay with their member.`);
+    setTeamTick((t) => t + 1);
+    void load();
+  };
+  const unassigned = (items ?? []).filter((i) => !withWhom(i)).length;
   const allPicked = shown.length > 0 && shown.every((i) => picked.has(i.id));
   const toggle = (k: number) => setPicked((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
@@ -460,11 +503,21 @@ function ListDetail({ id }: { id: string }) {
         <button type="button" className={panel === 'rules' ? 'btn-primary' : 'btn-secondary'} onClick={() => setPanel((p) => (p === 'rules' ? 'none' : 'rules'))}>
           ⚡ Rules
         </button>
+        {manager ? (
+          <button type="button" className={panel === 'team' ? 'btn-primary' : 'btn-secondary'} onClick={() => setPanel((p) => (p === 'team' ? 'none' : 'team'))}>
+            👥 Team ({unassigned} not given out)
+          </button>
+        ) : null}
         {note ? <span className="self-center text-sm text-emerald-700">{note}</span> : null}
       </div>
       {panel === 'posts' ? <div className="mb-6"><AddFromPosts listId={id} onAdded={added} /></div> : null}
       {panel === 'people' ? <div className="mb-6"><AddFromPeople listId={id} onAdded={added} /></div> : null}
       {panel === 'rules' ? <div className="mb-6"><ListRules listId={id} onAdded={added} /></div> : null}
+      {panel === 'team' && manager ? (
+        <div className="mb-6">
+          <ListTeam listId={id} unassigned={unassigned} members={members} setMembers={setMembers} tick={teamTick} onChanged={() => void load()} />
+        </div>
+      ) : null}
 
       <section className="card" aria-label="People in the list">
         <header className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3 text-sm">
@@ -490,10 +543,35 @@ function ListDetail({ id }: { id: string }) {
               {posts.map(([pid, author]) => <option key={pid} value={pid}>{author}</option>)}
             </select>
           ) : null}
+          {manager || items.some((i) => i.assigned_to) ? (
+            <select className="input max-w-[220px] py-1.5" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Member">
+              <option value="all">Any member</option>
+              <option value="none">Not given out</option>
+              {[...new Map(items.filter((i) => i.assigned_to).map((i) => [i.assigned_to as string, i.assigned_email ?? 'member'])).entries()].map(([mid, em]) => (
+                <option key={mid} value={mid}>{em}</option>
+              ))}
+            </select>
+          ) : null}
           <span className="text-xs text-slate-500">{shown.length} of {items.length}</span>
-          <button type="button" className="btn-secondary ml-auto px-3 py-1 text-xs" disabled={busy || picked.size === 0} onClick={() => void remove()}>
-            Remove {picked.size || ''} from list
-          </button>
+          <span className="ml-auto flex flex-wrap items-center gap-2">
+            {manager && picked.size ? (
+              <>
+                <select className="input py-1 text-xs" value={giveTo} onChange={(e) => setGiveTo(e.target.value)} aria-label="Give to member">
+                  <option value="">Give to…</option>
+                  {(members ?? []).map((m) => <option key={m.member_id} value={m.member_id}>{m.email ?? m.member_id}</option>)}
+                </select>
+                <button type="button" className="btn-primary px-3 py-1 text-xs" disabled={busy || !giveTo} onClick={() => void give()}>
+                  Give {picked.size}
+                </button>
+                <button type="button" className="btn-secondary px-3 py-1 text-xs" disabled={busy} onClick={() => void takeBack()}>
+                  Take back
+                </button>
+              </>
+            ) : null}
+            <button type="button" className="btn-secondary px-3 py-1 text-xs" disabled={busy || picked.size === 0} onClick={() => void remove()}>
+              Remove {picked.size || ''} from list
+            </button>
+          </span>
         </header>
         {items.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-slate-500">This list is empty. Add the engagers of your posts or your synced leads with the buttons above.</p>
@@ -510,6 +588,7 @@ function ListDetail({ id }: { id: string }) {
                   <th className="px-2 py-3 font-medium">Engagement</th>
                   <th className="px-2 py-3 font-medium">From</th>
                   <th className="px-2 py-3 font-medium">Status</th>
+                  <th className="px-2 py-3 font-medium">With</th>
                   <th className="px-4 py-3 font-medium">Added</th>
                 </tr>
               </thead>
@@ -536,6 +615,10 @@ function ListDetail({ id }: { id: string }) {
                       </td>
                       <td className="px-2 py-3">
                         <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_TONE[st]}`}>{st}</span>
+                      </td>
+                      <td className="px-2 py-3 text-xs text-slate-600">
+                        {withWhom(i) ?? <span className="text-slate-400">—</span>}
+                        {i.assigned_to && i.sync_status && !i.lead_id ? <span className="block text-[11px] text-slate-400">{i.sync_status === 'queued' ? 'waiting to sync' : i.sync_status === 'scraping' ? 'syncing' : i.sync_status}</span> : null}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-500">{formatDate(i.added_at)}</td>
                     </tr>
