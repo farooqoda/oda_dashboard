@@ -125,3 +125,6 @@ const COLUMNS: Array<{ header: string; get: (i: ListItem) => unknown }> = [
 export function listItemsToCsv(items: ListItem[]): string {
   return [COLUMNS.map((c) => c.header).join(','), ...items.map((i) => COLUMNS.map((c) => cell(c.get(i))).join(','))].join('\r\n');
 }
+
+export const addEngagersToList = (id: string, engagerIds: number[]) =>
+  call<number>('gab_list_add_engagers', { p_list: id, p_ids: engagerIds });

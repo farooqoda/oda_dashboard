@@ -1,3 +1,4 @@
+import { AddToList } from '../components/AddToList';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../data/AuthProvider';
 import { useLeads } from '../data/LeadsProvider';
@@ -307,6 +308,7 @@ export function BulkLeadsPage() {
               Skip ({can('skipped').length})
             </button>
           ) : null}
+          <AddToList source="search" ids={selectedRows.map((r) => r.id)} />
           <button type="button" className="btn-ghost text-critical" disabled={busy} onClick={() => void act('delete')}>
             Delete
           </button>

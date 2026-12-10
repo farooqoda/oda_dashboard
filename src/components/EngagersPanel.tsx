@@ -1,3 +1,4 @@
+import { AddToList } from './AddToList';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -314,6 +315,7 @@ export function EngagersPanel({
         <footer className="flex flex-wrap items-center gap-2 border-t border-slate-200 px-6 py-3">
           <span className="text-sm text-slate-600">{picked.size} selected</span>
           <span className="ml-auto flex flex-wrap gap-2">
+            <AddToList source="engager" ids={Array.from(picked)} up />
             <button type="button" className="btn-ghost" disabled={!picked.size || busy !== null} onClick={() => void remove()}>
               Remove
             </button>
