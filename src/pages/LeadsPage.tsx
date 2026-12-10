@@ -1,3 +1,4 @@
+import { AddToList } from '../components/AddToList';
 import { useEffect, useMemo, useState } from 'react';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { FilterPanel } from '../components/FilterPanel';
@@ -297,6 +298,7 @@ export function LeadsPage() {
             count={selectedRows.length}
             onPick={(kind) => exportRows(selectedRows, 'selected', kind)}
           />
+          <AddToList source="lead" ids={selectedRows.map((r) => r.id)} />
           <button type="button" className="btn-ghost" onClick={() => setSelected(new Set())}>
             Clear selection
           </button>
