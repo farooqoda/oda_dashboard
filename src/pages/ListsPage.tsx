@@ -3,12 +3,15 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Card, EmptyState, ErrorState, InlineError, PageHeader, SkeletonTable } from '../components/ui';
 import { ListRules } from '../components/ListRules';
 import { ListTeam } from '../components/ListTeam';
+import { MessagesToggle } from '../components/ListMessages';
+import { useAuth } from '../data/AuthProvider';
 import { downloadCsv } from '../lib/csv';
 import { formatDate } from '../lib/format';
 import {
   addPeopleToList,
   addPostsToList,
   assignList,
+  canReadListMessages,
   isListManager,
   loadListMembers,
   unassignList,
@@ -346,6 +349,9 @@ function ListDetail({ id }: { id: string }) {
   const [actErr, setActErr] = useState<FriendlyError | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState('');
+  const [canRead, setCanRead] = useState(false);
+  const { user } = useAuth();
+  const myEmail = (user?.email ?? '').toLowerCase();
 
   const load = useCallback(async () => {
     const [ls, arch, it] = await Promise.all([loadLists(false), loadLists(true), loadListItems(id)]);
@@ -359,6 +365,7 @@ function ListDetail({ id }: { id: string }) {
   }, [load]);
   useEffect(() => {
     void isListManager(id).then((r) => setManager(r.data === true));
+    void canReadListMessages(id).then((r) => setCanRead(r.data === true));
   }, [id]);
   useEffect(() => {
     if (manager) void loadListMembers(id).then((r) => { if (r.data) setMembers(r.data); });
@@ -619,6 +626,9 @@ function ListDetail({ id }: { id: string }) {
                       <td className="px-2 py-3 text-xs text-slate-600">
                         {withWhom(i) ?? <span className="text-slate-400">—</span>}
                         {i.assigned_to && i.sync_status && !i.lead_id ? <span className="block text-[11px] text-slate-400">{i.sync_status === 'queued' ? 'waiting to sync' : i.sync_status === 'scraping' ? 'syncing' : i.sync_status}</span> : null}
+                        {(i.sent_at || i.replied_at) && (canRead || (myEmail && (i.lead_owner_email ?? '').toLowerCase() === myEmail)) ? (
+                          <MessagesToggle listId={id} itemId={i.id} />
+                        ) : null}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-500">{formatDate(i.added_at)}</td>
                     </tr>
