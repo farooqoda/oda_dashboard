@@ -55,6 +55,14 @@ export async function removeManager(email: string, client: string): Promise<Frie
   return error ? toFriendlyError(error) : null;
 }
 
+/** Take someone out of a team: they keep their own work in a workspace of their own; an unused invite is withdrawn. */
+export async function removeMember(email: string, client: string): Promise<Result<SetupLine[]>> {
+  if (!supabase) return { data: null, error: notConfigured };
+  const { data, error } = await supabase.rpc('gab_remove_team_member', { p_email: email, p_client: client });
+  if (error) return { data: null, error: toFriendlyError(error) };
+  return { data: [{ email, result: String(data ?? '') }], error: null };
+}
+
 export async function removeDomain(pattern: string): Promise<FriendlyError | null> {
   if (!supabase) return notConfigured;
   const { error } = await supabase.rpc('gab_remove_team_domain', { p_pattern: pattern });

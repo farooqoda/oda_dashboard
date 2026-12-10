@@ -8,6 +8,7 @@ import {
   parseEmails,
   removeDomain,
   removeManager,
+  removeMember,
   setupTeam,
   type SetupLine,
   type TeamDomain,
@@ -190,6 +191,20 @@ function TeamCard({ client, people, domains, onChanged }: { client: string; peop
                 <span className="min-w-0 truncate">
                   {p.email} <span className={`ml-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${ROLE_PILL[p.role] ?? ''}`}>{p.role}</span>
                 </span>
+                <span className="flex flex-wrap gap-1">
+                {p.role === 'member' || p.role === 'manager' ? (
+                  <button
+                    type="button"
+                    className="btn-ghost text-xs text-critical"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      if (!window.confirm(`Take ${p.email} out of ${client}? They keep their own leads and work in a workspace of their own. List people given to them and not synced yet go back to the team.`)) return;
+                      void run('out-' + p.email, () => removeMember(p.email, client));
+                    }}
+                  >
+                    Remove from team
+                  </button>
+                ) : null}
                 {p.role === 'member' ? (
                   <button
                     type="button"
@@ -209,6 +224,7 @@ function TeamCard({ client, people, domains, onChanged }: { client: string; peop
                     Remove as manager
                   </button>
                 )}
+                </span>
               </li>
             ))}
           </ul>
