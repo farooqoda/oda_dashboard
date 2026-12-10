@@ -128,3 +128,70 @@ export function listItemsToCsv(items: ListItem[]): string {
 
 export const addEngagersToList = (id: string, engagerIds: number[]) =>
   call<number>('gab_list_add_engagers', { p_list: id, p_ids: engagerIds });
+
+// ---------------------------------------------------------------------------
+// Rules: people are added to a list by themselves when they come in
+// ---------------------------------------------------------------------------
+export type RuleSource = 'engagers' | 'search' | 'leads';
+
+export interface ListRule {
+  id: number;
+  source: RuleSource;
+  scope: 'mine' | 'workspace';
+  kinds: string[] | null;
+  signal_id: number | null;
+  signal_label: string | null;
+  post_author: string | null;
+  post_keywords: string | null;
+  search_label: string | null;
+  headline_include: string | null;
+  headline_exclude: string | null;
+  enabled: boolean;
+  created_at: string;
+  added: number;
+}
+
+export interface RuleDraft {
+  source: RuleSource;
+  scope: 'mine' | 'workspace';
+  kinds: string[];
+  signal_id: string;
+  post_author: string;
+  post_keywords: string;
+  search_label: string;
+  headline_include: string;
+  headline_exclude: string;
+}
+
+export interface RuleChoices {
+  manager: boolean;
+  signals: { id: number; label: string }[];
+  labels: string[];
+}
+
+export const loadRules = (list: string) => call<ListRule[]>('gab_list_rules_of', { p_list: list });
+export const loadRuleChoices = (list: string) => call<RuleChoices>('gab_list_rule_choices', { p_list: list });
+export const saveRule = (list: string, id: number | null, rule: RuleDraft) => call<number>('gab_list_rule_save', { p_list: list, p_id: id, p_rule: rule });
+export const setRule = (list: string, id: number, change: { enabled?: boolean; remove?: boolean }) =>
+  call<null>('gab_list_rule_set', { p_list: list, p_id: id, p_enabled: change.enabled ?? null, p_remove: change.remove ?? false });
+export const applyRule = (list: string, id: number) => call<number>('gab_list_rule_apply', { p_list: list, p_id: id });
+
+/** One line that says what the rule does. */
+export function describeRule(r: ListRule): string {
+  const parts: string[] = [];
+  if (r.source === 'engagers') {
+    const k = r.kinds?.length ? r.kinds.map((x) => (x === 'comment' ? 'commenters' : x === 'reaction' ? 'likers' : 'reposters')).join(' and ') : 'everyone who engages';
+    parts.push(`Post engagers: ${k}`);
+    if (r.signal_label) parts.push(`posts found by the Autopilot signal “${r.signal_label}”`);
+    if (r.post_author) parts.push(`posts by someone named “${r.post_author}”`);
+    if (r.post_keywords) parts.push(`posts that mention ${r.post_keywords}`);
+  } else if (r.source === 'search') {
+    parts.push(r.search_label ? `People Search: the search “${r.search_label}”` : 'People Search: every search');
+  } else {
+    parts.push('Find People: every profile synced');
+  }
+  if (r.headline_include) parts.push(`headline has ${r.headline_include}`);
+  if (r.headline_exclude) parts.push(`not ${r.headline_exclude}`);
+  parts.push(r.scope === 'workspace' ? 'from the whole workspace' : 'from my own work');
+  return parts.join(' · ');
+}
