@@ -241,3 +241,24 @@ export const unassignList = (list: string, items: number[]) => call<number>('gab
 export function withWhom(i: ListItem): string | null {
   return i.assigned_email ?? i.lead_owner_email ?? null;
 }
+
+// ---------------------------------------------------------------------------
+// Messages: what was sent to a person and their reply (own leads, or team lead with "Admin sees message text")
+// ---------------------------------------------------------------------------
+export interface PersonMessages {
+  found: boolean;
+  member?: string | null;
+  invite?: string | null;
+  message?: string | null;
+  sent_at?: string | null;
+  followup_step?: number | null;
+  followup_text?: string | null;
+  followup_sent_at?: string | null;
+  their_reply?: string | null;
+  replied_at?: string | null;
+  our_reply?: string | null;
+  our_reply_sent_at?: string | null;
+}
+
+export const canReadListMessages = (list: string) => call<boolean>('gab_list_messages_allowed', { p_list: list });
+export const loadPersonMessages = (list: string, item: number) => call<PersonMessages>('gab_list_messages', { p_list: list, p_item: item });
