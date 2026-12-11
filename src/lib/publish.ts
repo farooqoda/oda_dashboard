@@ -217,3 +217,23 @@ export async function savePostAbout(userId: string, clientId: string | null, tex
     : await supabase.from('gab_comment_settings').insert({ user_id: userId, client_id: clientId, ...fields });
   return error ? toFriendlyError(error) : null;
 }
+
+// ---------------------------------------------------------------------------
+// "What should the post be about?": kept between visits, like "About you"
+// ---------------------------------------------------------------------------
+export async function loadPostTopic(userId: string): Promise<string | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.from('gab_comment_settings').select('post_topic').eq('user_id', userId).maybeSingle();
+  if (error) return null; // column not there yet: the box works as before, without saving
+  return ((data as { post_topic?: string | null } | null)?.post_topic ?? '') || '';
+}
+export async function savePostTopic(userId: string, clientId: string | null, text: string): Promise<FriendlyError | null> {
+  if (!supabase) return cfgErr();
+  const { data: existing, error: readError } = await supabase.from('gab_comment_settings').select('user_id').eq('user_id', userId).maybeSingle();
+  if (readError) return toFriendlyError(readError);
+  const fields = { post_topic: text.trim() || null };
+  const { error } = existing
+    ? await supabase.from('gab_comment_settings').update(fields).eq('user_id', userId)
+    : await supabase.from('gab_comment_settings').insert({ user_id: userId, client_id: clientId, ...fields });
+  return error ? toFriendlyError(error) : null;
+}
