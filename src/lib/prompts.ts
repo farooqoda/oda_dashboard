@@ -14,10 +14,29 @@ export interface PromptSet {
   profiling_instructions: string;
   invite_instructions: string;
   sender_name: string;
+  /** Dec 2026: a set also holds the chat message prompt and the comment prompt */
+  chat_prompt: string | null;
+  comment_prompt: string | null;
   updated_at: string | null;
 }
 
-export type PromptSetDraft = Pick<PromptSet, 'name' | 'profiling_instructions' | 'invite_instructions' | 'sender_name'>;
+export type PromptSetDraft = Pick<PromptSet, 'name' | 'profiling_instructions' | 'invite_instructions' | 'sender_name'> & {
+  chat_prompt: string;
+  comment_prompt: string;
+};
+
+/** An earlier text of a prompt set, kept on every save (latest 50). */
+export interface PromptSetVersion {
+  id: number;
+  set_id: string;
+  saved_at: string;
+  name: string | null;
+  profiling_instructions: string | null;
+  invite_instructions: string | null;
+  sender_name: string | null;
+  chat_prompt: string | null;
+  comment_prompt: string | null;
+}
 
 export interface OutreachSettings {
   active_prompt_set_id: string | null;
@@ -38,7 +57,7 @@ function notConfigured<T>(): Result<T> {
   return { data: null, error: { message: supabaseConfigError ?? 'Not configured', hint: null, code: 'CONFIG' } };
 }
 
-const SET_COLUMNS = 'id, name, profiling_instructions, invite_instructions, sender_name, updated_at';
+const SET_COLUMNS = 'id, name, profiling_instructions, invite_instructions, sender_name, chat_prompt, comment_prompt, updated_at';
 
 export async function loadPromptSets(): Promise<Result<PromptSet[]>> {
   if (!supabase) return notConfigured();
@@ -83,7 +102,24 @@ function clean(draft: PromptSetDraft): PromptSetDraft {
     profiling_instructions: draft.profiling_instructions,
     invite_instructions: draft.invite_instructions,
     sender_name: draft.sender_name.trim(),
+    chat_prompt: draft.chat_prompt,
+    comment_prompt: draft.comment_prompt,
   };
+}
+
+export async function loadPromptSetVersions(setId: string): Promise<Result<PromptSetVersion[]>> {
+  if (!supabase) return notConfigured();
+  const { data, error } = await supabase.rpc('gab_prompt_set_versions_of', { p_set: setId });
+  if (error) return { data: null, error: toFriendlyError(error) };
+  return { data: (data ?? []) as PromptSetVersion[], error: null };
+}
+
+/** Puts an earlier text back; the text it replaces is kept as a version too. */
+export async function restorePromptSetVersion(versionId: number): Promise<Result<string>> {
+  if (!supabase) return notConfigured();
+  const { data, error } = await supabase.rpc('gab_prompt_set_restore', { p_version: versionId });
+  if (error) return { data: null, error: toFriendlyError(error) };
+  return { data: data as string, error: null };
 }
 
 export async function loadOutreachSettings(userId: string): Promise<Result<OutreachSettings>> {

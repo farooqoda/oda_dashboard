@@ -1,22 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card, ErrorState, InlineError, PageHeader, SkeletonCards } from '../components/ui';
 import { useAuth } from '../data/AuthProvider';
-import { loadChatPrompt, saveChatPrompt } from '../lib/messages';
 import {
   INVITE_LIMIT_OPTIONS,
   createPromptSet,
   deletePromptSet,
   loadOutreachSettings,
+  loadPromptSetVersions,
   loadPromptSets,
+  restorePromptSetVersion,
   saveOutreachSettings,
   updatePromptSet,
   type PromptSet,
   type PromptSetDraft,
+  type PromptSetVersion,
 } from '../lib/prompts';
+import { formatDateTime } from '../lib/format';
+import { Link } from 'react-router-dom';
 import type { FriendlyError } from '../lib/supabase';
-import { CommentPromptPanel } from './CommentsPage';
 
-const EMPTY: PromptSetDraft = { name: '', profiling_instructions: '', invite_instructions: '', sender_name: '' };
+const EMPTY: PromptSetDraft = { name: '', profiling_instructions: '', invite_instructions: '', sender_name: '', chat_prompt: '', comment_prompt: '' };
 
 const PROFILING_HINT =
   'Example: You review LinkedIn profiles for our organization. Decide which of our programs fits this person, what they may need, and what relationship value they could offer. Separate facts from guesses.';
@@ -30,7 +33,9 @@ function sameDraft(a: PromptSetDraft, b: PromptSetDraft) {
     a.name === b.name &&
     a.profiling_instructions === b.profiling_instructions &&
     a.invite_instructions === b.invite_instructions &&
-    a.sender_name === b.sender_name
+    a.sender_name === b.sender_name &&
+    a.chat_prompt === b.chat_prompt &&
+    a.comment_prompt === b.comment_prompt
   );
 }
 
@@ -40,7 +45,77 @@ function toDraft(p: PromptSet): PromptSetDraft {
     profiling_instructions: p.profiling_instructions ?? '',
     invite_instructions: p.invite_instructions ?? '',
     sender_name: p.sender_name ?? '',
+    chat_prompt: p.chat_prompt ?? '',
+    comment_prompt: p.comment_prompt ?? '',
   };
+}
+
+const COMMENT_HINT =
+  'Example: I run an AI automation practice for small businesses. Comment like a practitioner: add one concrete point or question about the post, friendly, no selling, no links.';
+
+/** Earlier texts of one prompt set, with Restore. */
+function SetHistory({ setId, onRestored }: { setId: string; onRestored: () => void }) {
+  const [rows, setRows] = useState<PromptSetVersion[] | null>(null);
+  const [err, setErr] = useState<FriendlyError | null>(null);
+  const [openRow, setOpenRow] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void loadPromptSetVersions(setId).then((r) => (r.error ? setErr(r.error) : setRows(r.data)));
+  }, [setId]);
+  const restore = async (v: PromptSetVersion) => {
+    if (!window.confirm(`Put back the text saved on ${formatDateTime(v.saved_at) ?? v.saved_at}? The current text is kept in the history.`)) return;
+    setBusy(true);
+    const r = await restorePromptSetVersion(v.id);
+    setBusy(false);
+    if (r.error) return setErr(r.error);
+    onRestored();
+  };
+  const part = (label: string, text: string | null) =>
+    text ? (
+      <div className="mt-2">
+        <p className="text-[11px] font-medium text-slate-500">{label}</p>
+        <p className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded bg-slate-50 p-2 text-xs text-slate-700">{text}</p>
+      </div>
+    ) : null;
+  return (
+    <div className="rounded-md border border-slate-200 p-3" aria-label="History of this prompt set">
+      <p className="text-sm font-medium text-slate-800">History</p>
+      {err ? <div className="mt-2"><InlineError error={err} /></div> : null}
+      {!rows ? (
+        <p className="mt-1 text-xs text-slate-500">Loading…</p>
+      ) : rows.length === 0 ? (
+        <p className="mt-1 text-xs text-slate-500">No earlier versions yet. Each time you save, the text before it is kept here.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-slate-100 text-sm">
+          {rows.map((v) => (
+            <li key={v.id} className="py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-slate-700">{formatDateTime(v.saved_at) ?? v.saved_at}</span>
+                {v.name ? <span className="text-xs text-slate-500">“{v.name}”</span> : null}
+                <span className="ml-auto flex gap-1">
+                  <button type="button" className="btn-ghost px-2 py-0.5 text-xs" onClick={() => setOpenRow(openRow === v.id ? null : v.id)}>
+                    {openRow === v.id ? 'Hide' : 'Show'}
+                  </button>
+                  <button type="button" className="btn-secondary px-2 py-0.5 text-xs" disabled={busy} onClick={() => void restore(v)}>
+                    Restore
+                  </button>
+                </span>
+              </div>
+              {openRow === v.id ? (
+                <div>
+                  {part('Profiling instructions', v.profiling_instructions)}
+                  {part('Connection note instructions', v.invite_instructions)}
+                  {part('Chat message prompt', v.chat_prompt)}
+                  {part('Comment prompt', v.comment_prompt)}
+                  {part('Your name', v.sender_name)}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -56,6 +131,8 @@ function LeadPromptSets({ userId, clientId, inviteLimit }: { userId: string; cli
   const [error, setError] = useState<FriendlyError | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyKey, setHistoryKey] = useState(0);
 
   const load = useCallback(async () => {
     const [s, o] = await Promise.all([loadPromptSets(), loadOutreachSettings(userId)]);
@@ -91,8 +168,13 @@ function LeadPromptSets({ userId, clientId, inviteLimit }: { userId: string; cli
     if (id === openId || !confirmLeave()) return;
     setError(null);
     setNotice(null);
+    setShowHistory(false);
     setOpenId(id);
-    if (id === 'new') setDraft({ ...EMPTY, name: sets.length ? '' : 'My prompt' });
+    if (id === 'new') {
+      // a new set starts with the chat and comment prompts in use today
+      const cur = sets.find((x) => x.id === activeId);
+      setDraft({ ...EMPTY, name: sets.length ? '' : 'My prompt', chat_prompt: cur?.chat_prompt ?? '', comment_prompt: cur?.comment_prompt ?? '' });
+    }
     else setDraft(toDraft(sets.find((x) => x.id === id)!));
   };
 
@@ -115,7 +197,8 @@ function LeadPromptSets({ userId, clientId, inviteLimit }: { userId: string; cli
       await load();
       setOpenId(res.data.id);
       setDraft(toDraft(res.data));
-      setNotice('Saved.');
+      setHistoryKey((k) => k + 1);
+      setNotice('Saved. The text before it is kept in History.');
     }
     setBusy(false);
   };
@@ -127,9 +210,17 @@ function LeadPromptSets({ userId, clientId, inviteLimit }: { userId: string; cli
     if (res.error) setError(res.error);
     else {
       setActiveId(id);
-      setNotice('In use. The next lead you sync uses this prompt set.');
+      setNotice('In use. Its profiling, connection note, chat and comment prompts are used from now on.');
     }
     setBusy(false);
+  };
+
+  const restored = async () => {
+    const next = await load();
+    const s = next?.sets.find((x) => x.id === openId);
+    if (s) setDraft(toDraft(s));
+    setHistoryKey((k) => k + 1);
+    setNotice('Restored. The text it replaced is kept in History.');
   };
 
   const duplicate = () => {
@@ -167,8 +258,8 @@ function LeadPromptSets({ userId, clientId, inviteLimit }: { userId: string; cli
 
   return (
     <Card
-      title="Find People prompts"
-      description="Used when the extension syncs a LinkedIn profile: the AI profiles the lead and writes the connection note. Keep as many prompt sets as you like and choose the one in use."
+      title="Prompt sets"
+      description="A prompt set holds all your prompts: profiling and connection note (Find People), chat message (Message Studio) and comment. Keep as many as you like and choose the one in use; switching sets switches all of them. Every save keeps the earlier text in History."
       className="mb-6"
     >
       <div className="flex flex-col gap-5 lg:flex-row">
@@ -262,6 +353,31 @@ function LeadPromptSets({ userId, clientId, inviteLimit }: { userId: string; cli
               </p>
             </div>
 
+            <div>
+              <label htmlFor="ps-chat" className="block text-sm font-medium text-slate-800">
+                Chat message prompt
+              </label>
+              <p className="mt-0.5 text-xs text-slate-500">For leads you are already connected to: the longer message Message Studio sends in their chat.</p>
+              <textarea id="ps-chat" className="input mt-2 min-h-[140px] leading-relaxed" placeholder={CHAT_HINT} {...field('chat_prompt')} />
+              <p className="mt-1 text-right text-[11px] tabular-nums text-slate-400" data-testid="chat-prompt-count">
+                {draft.chat_prompt.length.toLocaleString()} characters
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="ps-comment" className="block text-sm font-medium text-slate-800">
+                Comment prompt
+              </label>
+              <p className="mt-0.5 text-xs text-slate-500">
+                For the comments the AI writes on posts. Comment language and the daily limit are on the{' '}
+                <Link to="/comments" className="underline underline-offset-2">Comments page</Link>.
+              </p>
+              <textarea id="ps-comment" className="input mt-2 min-h-[140px] leading-relaxed" placeholder={COMMENT_HINT} {...field('comment_prompt')} />
+              <p className="mt-1 text-right text-[11px] tabular-nums text-slate-400">
+                {draft.comment_prompt.length.toLocaleString()} characters
+              </p>
+            </div>
+
             {error ? <InlineError error={error} /> : null}
 
             <div className="flex flex-wrap items-center gap-2">
@@ -276,6 +392,9 @@ function LeadPromptSets({ userId, clientId, inviteLimit }: { userId: string; cli
               ) : null}
               {openSet ? (
                 <>
+                  <button type="button" className="btn-ghost" disabled={busy} onClick={() => setShowHistory((h) => !h)} aria-expanded={showHistory}>
+                    {showHistory ? 'Hide history' : 'History'}
+                  </button>
                   <button type="button" className="btn-ghost" disabled={busy} onClick={duplicate}>
                     Duplicate
                   </button>
@@ -296,6 +415,7 @@ function LeadPromptSets({ userId, clientId, inviteLimit }: { userId: string; cli
               {notice ? <span className="text-xs font-medium text-emerald-700">{notice}</span> : null}
               {dirty && !notice ? <span className="text-xs text-amber-800">Unsaved changes</span> : null}
             </div>
+            {showHistory && openSet ? <SetHistory key={openSet.id + ':' + historyKey} setId={openSet.id} onRestored={() => void restored()} /> : null}
           </form>
         ) : (
           <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-line p-8 text-sm text-slate-600">
@@ -375,72 +495,6 @@ function InviteLength({
 }
 
 // ---------------------------------------------------------------------------
-// Chat message prompt (leads you are already connected to)
-// ---------------------------------------------------------------------------
-function ChatPrompt({ userId, clientId }: { userId: string; clientId: string | null }) {
-  const [prompt, setPrompt] = useState('');
-  const [initial, setInitial] = useState('');
-  const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<FriendlyError | null>(null);
-
-  useEffect(() => {
-    void loadChatPrompt(userId).then((res) => {
-      if (res.error) setError(res.error);
-      else {
-        setPrompt(res.data);
-        setInitial(res.data);
-      }
-      setLoaded(true);
-    });
-  }, [userId]);
-
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    setSaved(false);
-    const res = await saveChatPrompt(userId, clientId, prompt);
-    if (res.error) setError(res.error);
-    else {
-      setSaved(true);
-      setInitial(prompt);
-    }
-    setBusy(false);
-  };
-
-  return (
-    <Card
-      title="Chat message prompt"
-      description="For leads you are already connected to: the longer message Message Studio sends in their chat."
-      className="mb-6"
-    >
-      <textarea
-        aria-label="Chat message instructions"
-        className="input min-h-[160px] leading-relaxed"
-        value={prompt}
-        onChange={(e) => {
-          setPrompt(e.target.value);
-          setSaved(false);
-        }}
-        placeholder={CHAT_HINT}
-        disabled={!loaded}
-      />
-      <p className="mt-1 text-right text-[11px] tabular-nums text-slate-400" data-testid="chat-prompt-count">
-        {prompt.length.toLocaleString()} characters
-      </p>
-      {error ? <div className="mt-3"><InlineError error={error} /></div> : null}
-      <div className="mt-3 flex items-center gap-3">
-        <button type="button" className="btn-primary" onClick={() => void save()} disabled={busy || !loaded || prompt === initial}>
-          {busy ? 'Saving…' : 'Save prompt'}
-        </button>
-        {saved ? <span className="text-xs font-medium text-emerald-700">Saved. New chat messages will use it.</span> : null}
-      </div>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
 export function PromptsPage() {
@@ -469,8 +523,6 @@ export function PromptsPage() {
           <InviteLength userId={userId} clientId={clientId} value={inviteLimit} onChange={setInviteLimit} />
         </>
       )}
-      <ChatPrompt userId={userId} clientId={clientId} />
-      <CommentPromptPanel userId={userId} clientId={clientId} defaultOpen />
     </>
   );
 }
