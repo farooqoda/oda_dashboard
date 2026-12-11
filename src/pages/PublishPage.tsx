@@ -7,7 +7,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useAutomation } from '../components/Automation';
 import { Card, EmptyState, ErrorState, InlineError, PageHeader, SkeletonCards } from '../components/ui';
 import { useAuth } from '../data/AuthProvider';
-import { guessTimeZone, timeZones } from '../lib/automation';
+import { guessTimeZone, timeZoneLabel, timeZones } from '../lib/automation';
 import {
   MAX_POST,
   POST_LANGUAGES,
@@ -440,7 +440,7 @@ function Composer({
           >
             {(zones.includes(tz) ? zones : [tz, ...zones]).map((z) => (
               <option key={z} value={z}>
-                {z}
+                {timeZoneLabel(z)}
               </option>
             ))}
           </select>
