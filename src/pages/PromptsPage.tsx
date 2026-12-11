@@ -51,7 +51,7 @@ function toDraft(p: PromptSet): PromptSetDraft {
 }
 
 const COMMENT_HINT =
-  'Example: I run an AI automation practice for small businesses. Comment like a practitioner: add one concrete point or question about the post, friendly, no selling, no links.';
+  'Example: I am a consultant helping small businesses automate their work with AI. I want to reach founders and operations managers. Comment like a practitioner: add one concrete point or a question about the post, friendly and short. Avoid selling and buzzwords.';
 
 /** Earlier texts of one prompt set, with Restore. */
 function SetHistory({ setId, onRestored }: { setId: string; onRestored: () => void }) {
@@ -369,7 +369,9 @@ function LeadPromptSets({ userId, clientId, inviteLimit }: { userId: string; cli
                 Comment prompt
               </label>
               <p className="mt-0.5 text-xs text-slate-500">
-                For the comments the AI writes on posts. Comment language and the daily limit are on the{' '}
+                Instructions for the AI that writes your comments on posts: who you are, what you offer, who you want to reach,
+                your tone, what to avoid. Any length. The AI always reacts to the specific post, never adds hashtags or links,
+                and skips posts that aren’t worth a comment. Comment language and the daily limit are on the{' '}
                 <Link to="/comments" className="underline underline-offset-2">Comments page</Link>.
               </p>
               <textarea id="ps-comment" className="input mt-2 min-h-[140px] leading-relaxed" placeholder={COMMENT_HINT} {...field('comment_prompt')} />
