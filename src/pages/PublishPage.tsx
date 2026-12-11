@@ -16,6 +16,8 @@ import {
   disconnectLinkedIn,
   formatInZone,
   loadPostAbout,
+  loadPostTopic,
+  savePostTopic,
   loadPosts,
   loadPublishState,
   publishNow,
@@ -240,10 +242,32 @@ function Composer({
 }) {
   const zones = useMemo(() => timeZones(), []);
   const [tzErr, setTzErr] = useState<FriendlyError | null>(null);
-  const { user } = useAuth();
+  const { user, clientId } = useAuth();
   const [body, setBody] = useState('');
   const [slot, setSlot] = useState(() => defaultSlot(tz));
   const [topic, setTopic] = useState('');
+  // the topic stays saved between visits (gab_comment_settings.post_topic), like "About you"
+  const [savedTopic, setSavedTopic] = useState<string | null>(null);
+  const [topicNote, setTopicNote] = useState('');
+  useEffect(() => {
+    if (!user) return;
+    void loadPostTopic(user.id).then((v) => {
+      setSavedTopic(v);
+      if (v) setTopic((cur) => cur || v);
+    });
+  }, [user]);
+  useEffect(() => {
+    if (!user || savedTopic === null || topic.trim() === savedTopic.trim()) return;
+    setTopicNote('');
+    const t = setTimeout(() => {
+      void savePostTopic(user.id, clientId, topic).then((e) => {
+        if (e) return setTopicNote('Not saved: ' + e.message);
+        setSavedTopic(topic.trim());
+        setTopicNote('Saved');
+      });
+    }, 900);
+    return () => clearTimeout(t);
+  }, [topic, savedTopic, user, clientId]);
   const [tone, setTone] = useState('Professional');
   const [length, setLength] = useState('medium');
   const [language, setLanguage] = useState(savedPostLanguage);
@@ -280,7 +304,6 @@ function Composer({
   const reset = () => {
     setBody('');
     setDrafts([]);
-    setTopic('');
     setSlot(defaultSlot(tz));
   };
   const save = async (mode: 'schedule' | 'draft' | 'now') => {
@@ -305,7 +328,9 @@ function Composer({
       <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
         <AboutYou />
         <label className="block text-xs font-medium text-slate-600" htmlFor="pub-topic">
-          ✨ What should the post be about?
+          ✨ What should the post be about?{' '}
+          {topicNote ? <span className={`font-normal ${topicNote === 'Saved' ? 'text-emerald-700' : 'text-red-700'}`}>({topicNote.toLowerCase()})</span>
+            : savedTopic ? <span className="font-normal text-slate-500">(saved)</span> : null}
         </label>
         <textarea
           id="pub-topic"
@@ -789,7 +814,7 @@ export function PublishPage() {
       ) : (
         <div className="space-y-6">
           <ConnectionCard ready={state.ready} conn={state.connection} onChanged={() => void load()} />
-          {autopilot ? <ContentAutopilot tz={tz} stockReady={stockReady} onPlanned={() => void load()} /> : null}
+          {autopilot ? <ContentAutopilot tz={tz} onTz={(z) => save({ work_tz: z })} stockReady={stockReady} onPlanned={() => void load()} /> : null}
           {note ? (
             <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">
               {note}
