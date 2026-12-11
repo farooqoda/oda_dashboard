@@ -5,6 +5,7 @@ import {
   isPaused,
   loadAutomation,
   saveAutomation,
+  timeZoneLabel,
   timeZones,
   warmupLimit,
   type AutomationPatch,
@@ -208,7 +209,7 @@ export function AutomationCard({ dailyInviteLimit }: { dailyInviteLimit: number 
             <select className="input w-auto max-w-[16rem] py-1 font-normal" aria-label="Time zone" value={draft.work_tz} onChange={(e) => set({ work_tz: e.target.value })}>
               {(zones.includes(draft.work_tz) ? zones : [draft.work_tz, ...zones]).map((z) => (
                 <option key={z} value={z}>
-                  {z}
+                  {timeZoneLabel(z)}
                 </option>
               ))}
             </select>

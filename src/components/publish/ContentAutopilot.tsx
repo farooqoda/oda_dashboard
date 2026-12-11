@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { timeZones } from '../../lib/automation';
+import { timeZoneLabel, timeZones } from '../../lib/automation';
 import { useAuth } from '../../data/AuthProvider';
 import { DEFAULT_PLAN, WEEK_DAYS, loadPlan, requestPlanNow, savePlan, type ContentPlan } from '../../lib/contentPlan';
 import { POST_LANGUAGES, formatInZone } from '../../lib/publish';
@@ -230,7 +230,7 @@ export function ContentAutopilot({
                   }}
                 >
                   {(zones.includes(tz) ? zones : [tz, ...zones]).map((z) => (
-                    <option key={z} value={z}>{z}</option>
+                    <option key={z} value={z}>{timeZoneLabel(z)}</option>
                   ))}
                 </select>
                 <span className="text-slate-500">The posting time is in this time zone (the same setting as in Settings).</span>

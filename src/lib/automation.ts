@@ -145,12 +145,117 @@ export function warmupLimit(startedOn: string | null, normal: number): number {
 }
 
 /** All IANA time zones the browser knows (fallback: a short list). */
+/** Well-known time zones, named by country and city, shown first in every time zone list. */
+const COMMON_ZONES: Array<[string, string]> = [
+  ['Asia/Karachi', 'Pakistan — Karachi, Lahore, Islamabad'],
+  ['Asia/Kolkata', 'India — Delhi, Mumbai'],
+  ['Asia/Dubai', 'United Arab Emirates — Dubai'],
+  ['Asia/Riyadh', 'Saudi Arabia — Riyadh'],
+  ['Asia/Qatar', 'Qatar — Doha'],
+  ['Asia/Dhaka', 'Bangladesh — Dhaka'],
+  ['Asia/Kabul', 'Afghanistan — Kabul'],
+  ['Asia/Tehran', 'Iran — Tehran'],
+  ['Asia/Kathmandu', 'Nepal — Kathmandu'],
+  ['Asia/Colombo', 'Sri Lanka — Colombo'],
+  ['Europe/Istanbul', 'Turkey — Istanbul'],
+  ['Europe/London', 'United Kingdom — London'],
+  ['Europe/Dublin', 'Ireland — Dublin'],
+  ['Europe/Berlin', 'Germany — Berlin'],
+  ['Europe/Paris', 'France — Paris'],
+  ['Europe/Amsterdam', 'Netherlands — Amsterdam'],
+  ['Europe/Madrid', 'Spain — Madrid'],
+  ['Europe/Rome', 'Italy — Rome'],
+  ['Europe/Warsaw', 'Poland — Warsaw'],
+  ['Africa/Cairo', 'Egypt — Cairo'],
+  ['Africa/Lagos', 'Nigeria — Lagos'],
+  ['Africa/Nairobi', 'Kenya — Nairobi'],
+  ['Africa/Johannesburg', 'South Africa — Johannesburg'],
+  ['Africa/Casablanca', 'Morocco — Casablanca'],
+  ['America/Toronto', 'Canada (Eastern) — Toronto, Ottawa'],
+  ['America/Vancouver', 'Canada (Pacific) — Vancouver'],
+  ['America/Halifax', 'Canada (Atlantic) — Halifax'],
+  ['America/New_York', 'USA (Eastern) — New York'],
+  ['America/Chicago', 'USA (Central) — Chicago'],
+  ['America/Denver', 'USA (Mountain) — Denver'],
+  ['America/Phoenix', 'USA (Arizona) — Phoenix'],
+  ['America/Los_Angeles', 'USA (Pacific) — Los Angeles'],
+  ['America/Anchorage', 'USA (Alaska) — Anchorage'],
+  ['Pacific/Honolulu', 'USA (Hawaii) — Honolulu'],
+  ['America/Mexico_City', 'Mexico — Mexico City'],
+  ['America/Bogota', 'Colombia — Bogotá'],
+  ['America/Sao_Paulo', 'Brazil — São Paulo'],
+  ['America/Argentina/Buenos_Aires', 'Argentina — Buenos Aires'],
+  ['Asia/Singapore', 'Singapore'],
+  ['Asia/Kuala_Lumpur', 'Malaysia — Kuala Lumpur'],
+  ['Asia/Jakarta', 'Indonesia — Jakarta'],
+  ['Asia/Manila', 'Philippines — Manila'],
+  ['Asia/Shanghai', 'China — Beijing, Shanghai'],
+  ['Asia/Hong_Kong', 'Hong Kong'],
+  ['Asia/Tokyo', 'Japan — Tokyo'],
+  ['Asia/Seoul', 'South Korea — Seoul'],
+  ['Australia/Perth', 'Australia (West) — Perth'],
+  ['Australia/Brisbane', 'Australia (Queensland) — Brisbane'],
+  ['Australia/Sydney', 'Australia (East) — Sydney, Melbourne'],
+  ['Pacific/Auckland', 'New Zealand — Auckland'],
+  ['UTC', 'UTC (no time zone)'],
+];
+const COMMON_NAME = new Map(COMMON_ZONES);
+
+/** Minutes ahead of UTC right now, e.g. 300 for Pakistan (worked out once per zone and page load). */
+const OFFSETS = new Map<string, number>();
+function zoneOffset(z: string): number {
+  const known = OFFSETS.get(z);
+  if (known !== undefined) return known;
+  const v = readOffset(z);
+  OFFSETS.set(z, v);
+  return v;
+}
+function readOffset(z: string): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'shortOffset' }).formatToParts(new Date());
+    const name = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
+    const m = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(name);
+    if (!m) return 0;
+    const v = Number(m[2]) * 60 + Number(m[3] ?? 0);
+    return m[1] === '-' ? -v : v;
+  } catch {
+    return 0;
+  }
+}
+
+/** "(UTC+05:00) Pakistan — Karachi, Lahore, Islamabad", or "(UTC+05:00) Asia / Tashkent" for the others. */
+export function timeZoneLabel(z: string): string {
+  const off = zoneOffset(z);
+  const a = Math.abs(off);
+  const utc = `(UTC${off < 0 ? '−' : '+'}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')})`;
+  const name = COMMON_NAME.get(z) ?? z.replace(/_/g, ' ').split('/').join(' / ');
+  return `${utc} ${name}`;
+}
+
+/**
+ * Every time zone the browser knows, the well-known ones (named by country) first, each group sorted by UTC offset.
+ * Pakistan and the other common zones are always included, even if the browser's own list leaves them out.
+ */
+let ZONE_LIST: string[] | null = null;
 export function timeZones(): string[] {
+  if (ZONE_LIST) return ZONE_LIST;
+  let all: string[] = [];
   try {
     const fn = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf;
-    if (fn) return fn('timeZone');
+    if (fn) all = fn('timeZone');
   } catch {
     /* older browser */
   }
-  return ['America/Toronto', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/London', 'Asia/Karachi', 'Asia/Dubai', 'UTC'];
+  const byOffset = (a: string, b: string) => zoneOffset(a) - zoneOffset(b) || a.localeCompare(b);
+  const common = COMMON_ZONES.map(([z]) => z).filter((z) => {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: z });
+      return true;
+    } catch {
+      return false;
+    }
+  }).sort(byOffset);
+  const rest = all.filter((z) => !COMMON_NAME.has(z)).sort(byOffset);
+  ZONE_LIST = [...common, ...rest];
+  return ZONE_LIST;
 }
