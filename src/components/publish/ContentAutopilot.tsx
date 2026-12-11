@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { timeZones } from '../../lib/automation';
 import { useAuth } from '../../data/AuthProvider';
 import { DEFAULT_PLAN, WEEK_DAYS, loadPlan, requestPlanNow, savePlan, type ContentPlan } from '../../lib/contentPlan';
 import { POST_LANGUAGES, formatInZone } from '../../lib/publish';
@@ -13,13 +14,17 @@ const TONES = ['friendly and professional', 'professional', 'inspiring', 'storyt
  */
 export function ContentAutopilot({
   tz,
+  onTz,
   stockReady,
   onPlanned,
 }: {
   tz: string;
+  onTz?: (tz: string) => Promise<FriendlyError | null>;
   stockReady: boolean | null;
   onPlanned: () => void;
 }) {
+  const zones = useMemo(() => timeZones(), []);
+  const [tzErr, setTzErr] = useState<FriendlyError | null>(null);
   const { user } = useAuth();
   const [plan, setPlan] = useState<ContentPlan | null>(null);
   const [saved, setSaved] = useState<ContentPlan | null>(null);
@@ -202,7 +207,38 @@ export function ContentAutopilot({
                 {plan.posts_per_week} posts a week need at least {plan.posts_per_week} posting days; only {plan.days.length} are picked.
               </p>
             ) : null}
-            <p className="mt-1 text-[11px] text-slate-500">Times are in your time zone ({tz}).</p>
+            {onTz ? (
+              <label className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+                Time zone
+                <select
+                  className="input w-auto max-w-[16rem] py-1 text-xs"
+                  aria-label="Autopilot time zone"
+                  value={tz}
+                  onChange={(e) => {
+                    const z = e.target.value;
+                    setTzErr(null);
+                    void onTz(z).then(async (er) => {
+                      if (er) return setTzErr(er);
+                      // the saved plan follows at once, so the next planned week uses the new time zone
+                      if (exists && user && saved) {
+                        const e2 = await savePlan(user.id, { ...saved, tz: z }, true);
+                        if (e2) return setTzErr(e2);
+                        setSaved({ ...saved, tz: z });
+                        setPlan((p) => (p ? { ...p, tz: z } : p));
+                      }
+                    });
+                  }}
+                >
+                  {(zones.includes(tz) ? zones : [tz, ...zones]).map((z) => (
+                    <option key={z} value={z}>{z}</option>
+                  ))}
+                </select>
+                <span className="text-slate-500">The posting time is in this time zone (the same setting as in Settings).</span>
+              </label>
+            ) : (
+              <p className="mt-1 text-[11px] text-slate-500">Times are in your time zone ({tz}).</p>
+            )}
+            {tzErr ? <InlineError error={tzErr} title="Time zone not saved" /> : null}
           </fieldset>
           <fieldset className="md:col-span-2">
             <legend className="text-xs font-medium text-slate-600">Picture with each post</legend>
