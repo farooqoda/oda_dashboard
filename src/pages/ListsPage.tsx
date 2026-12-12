@@ -484,6 +484,8 @@ function ListDetail({ id }: { id: string }) {
   };
   const give = async () => {
     if (!giveTo) return;
+    const to = members?.find((m) => m.member_id === giveTo)?.email ?? 'this member';
+    if (!window.confirm(`Give ${picked.size} ${picked.size === 1 ? 'person' : 'people'} to ${to}? They get an email and the people land in their People Search.`)) return;
     setBusy(true);
     setActErr(null);
     const r = await assignList(id, { items: [...picked], member: giveTo });
@@ -506,6 +508,15 @@ function ListDetail({ id }: { id: string }) {
     void load();
   };
   const unassigned = (items ?? []).filter((i) => !withWhom(i)).length;
+  const givenOpen = (items ?? []).filter((i) => i.assigned_to && !i.lead_id && !i.sent_at).map((i) => i.id);
+  const takeBackAll = async () => {
+    setActErr(null);
+    const r = await unassignList(id, givenOpen);
+    if (r.error) return setActErr(r.error);
+    setNote(`${r.data ?? 0} taken back from members.`);
+    setTeamTick((t) => t + 1);
+    await load();
+  };
   const allPicked = shown.length > 0 && shown.every((i) => picked.has(i.id));
   const toggle = (k: number) => setPicked((p) => { const n = new Set(p); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
@@ -578,7 +589,8 @@ function ListDetail({ id }: { id: string }) {
       {panel === 'rules' ? <div className="mb-6"><ListRules listId={id} onAdded={added} /></div> : null}
       {panel === 'team' && manager ? (
         <div className="mb-6">
-          <ListTeam listId={id} unassigned={unassigned} members={members} setMembers={setMembers} tick={teamTick} onChanged={() => void load()} />
+          <ListTeam listId={id} unassigned={unassigned} members={members} setMembers={setMembers} tick={teamTick} onChanged={() => void load()}
+            givenOpen={givenOpen.length} onTakeBackAll={takeBackAll} />
         </div>
       ) : null}
 
