@@ -7,9 +7,12 @@ import type { FriendlyError } from '../lib/supabase';
  * Team lead / agency admin: hand the list's people to members and follow each member's progress.
  * A person is given to one member only in the whole workspace; people who are already someone's lead stay with them.
  */
-export function ListTeam({ listId, unassigned, onChanged, members, setMembers, tick }: {
+export function ListTeam({ listId, unassigned, onChanged, members, setMembers, tick, givenOpen = 0, onTakeBackAll }: {
   listId: string;
   tick: number;
+  /** people of this list given to a member and not synced or contacted yet */
+  givenOpen?: number;
+  onTakeBackAll?: () => Promise<void>;
   unassigned: number;
   onChanged: () => void;
   members: ListMember[] | null;
@@ -33,6 +36,8 @@ export function ListTeam({ listId, unassigned, onChanged, members, setMembers, t
   }, [load, tick]);
 
   const share = async () => {
+    const who = (members ?? []).filter((m) => picked.has(m.member_id)).map((m) => m.email ?? 'member').join(', ');
+    if (!window.confirm(`Give ${unassigned} ${unassigned === 1 ? 'person' : 'people'} of this list to ${who}?\n\nThey land in each member\u2019s People Search${queue ? ', picked for syncing' : ''}, and the members get an email. You can take back the ones not synced yet.`)) return;
     setBusy(true);
     setErr(null);
     const r = await assignList(listId, { members: [...picked], queue });
@@ -113,6 +118,15 @@ export function ListTeam({ listId, unassigned, onChanged, members, setMembers, t
               <input type="checkbox" checked={queue} onChange={(e) => setQueue(e.target.checked)} />
               Pick them for syncing right away
             </label>
+            {onTakeBackAll && givenOpen > 0 ? (
+              <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
+                if (!window.confirm(`Take back all ${givenOpen} ${givenOpen === 1 ? 'person' : 'people'} of this list that members have not synced or contacted yet?`)) return;
+                setBusy(true);
+                void onTakeBackAll().then(() => { setBusy(false); void load(); });
+              }}>
+                Take back all not synced yet ({givenOpen})
+              </button>
+            ) : null}
             <span className="text-xs text-slate-500">
               Shared by each member’s daily limit{totalQuota ? ` (${totalQuota} a day together)` : ''}; commenters go first. To give certain people to one member, tick them in the list below.
             </span>
