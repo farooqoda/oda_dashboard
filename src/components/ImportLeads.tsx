@@ -1,0 +1,144 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { InlineError } from './ui';
+import { MAX_IMPORT, importLeads, parseImport, type ImportResult } from '../lib/importLeads';
+import { loadLists, type LeadList } from '../lib/lists';
+import type { FriendlyError } from '../lib/supabase';
+
+/** "Import a list": LinkedIn profile links from outside (pasted or a CSV file) go into People Search. */
+export function ImportLeads({ onDone }: { onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [label, setLabel] = useState('');
+  const [queue, setQueue] = useState(false);
+  const [listId, setListId] = useState('');
+  const [lists, setLists] = useState<LeadList[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<FriendlyError | null>(null);
+  const [result, setResult] = useState<ImportResult | null>(null);
+  const [fileName, setFileName] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    void loadLists(false).then((r) => setLists((r.data ?? []).filter((l) => l.mine)));
+  }, [open]);
+
+  const parsed = parseImport(text);
+  const tooMany = parsed.rows.length > MAX_IMPORT;
+
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setFileName(f.name);
+    setResult(null);
+    setErr(null);
+    setText(await f.text());
+    if (!label) setLabel(f.name.replace(/\.[^.]+$/, '').slice(0, 60));
+  };
+
+  const run = async () => {
+    setBusy(true);
+    setErr(null);
+    setResult(null);
+    const r = await importLeads(parsed.rows, { label: label.trim(), queue, listId: listId || null });
+    setBusy(false);
+    if (r.error) return setErr(r.error);
+    setResult(r.data);
+    setText('');
+    setFileName('');
+    if (fileRef.current) fileRef.current.value = '';
+    onDone();
+  };
+
+  return (
+    <section className="card mb-6 p-5" aria-label="Import a list">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">Import a list of leads</h2>
+          <p className="text-xs text-slate-600">
+            Have a list from somewhere else? Paste LinkedIn profile links or upload a CSV. They land here in People Search, and then get
+            the same treatment as any other person: synced by the extension, profiled by the AI, invite note, messages, follow-ups and lists.
+          </p>
+        </div>
+        <button type="button" className={open ? 'btn-secondary' : 'btn-primary'} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          {open ? 'Close' : '＋ Import a list'}
+        </button>
+      </div>
+
+      {open ? (
+        <div className="mt-4 space-y-3 text-sm">
+          <div className="flex flex-wrap items-center gap-3">
+            <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" className="text-xs" aria-label="CSV file"
+              onChange={(e) => void onFile(e.target.files?.[0])} />
+            {fileName ? <span className="text-xs text-slate-500">{fileName}</span> : null}
+          </div>
+          <label className="block">
+            <span className="label">Or paste profile links, one per line (a name and headline after the link are optional)</span>
+            <textarea className="input mt-1 min-h-[140px] font-mono text-xs" value={text} aria-label="Profile links"
+              onChange={(e) => { setText(e.target.value); setResult(null); }}
+              placeholder={'https://www.linkedin.com/in/jane-doe/\nhttps://www.linkedin.com/in/john-smith/, John Smith, CEO at Acme'} />
+          </label>
+          <p className="text-xs text-slate-500">
+            A CSV can have a header row (columns like Profile URL, Name or First/Last name, Headline or Title, Company). Without a header, the first
+            LinkedIn link on each line is used. Up to {MAX_IMPORT.toLocaleString()} people at a time.
+          </p>
+
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="label">Name of this import</span>
+              <input className="input w-56 py-1.5" value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Expo visitors" aria-label="Name of this import" />
+            </label>
+            {lists.length ? (
+              <label className="flex flex-col gap-1">
+                <span className="label">Also add them to a list</span>
+                <select className="input w-56 py-1.5" value={listId} onChange={(e) => setListId(e.target.value)} aria-label="Also add them to a list">
+                  <option value="">No list</option>
+                  {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                </select>
+              </label>
+            ) : null}
+            <label className="flex items-center gap-2 text-xs text-slate-700">
+              <input type="checkbox" checked={queue} onChange={(e) => setQueue(e.target.checked)} />
+              Pick them for syncing right away
+            </label>
+          </div>
+
+          {text.trim() ? (
+            <p className={`text-xs ${tooMany ? 'text-red-700' : 'text-slate-600'}`} data-testid="import-preview">
+              {parsed.rows.length.toLocaleString()} LinkedIn profile{parsed.rows.length === 1 ? '' : 's'} found
+              {parsed.skipped ? `, ${parsed.skipped} line${parsed.skipped === 1 ? '' : 's'} without a profile link will be ignored` : ''}
+              {tooMany ? `. That is more than ${MAX_IMPORT.toLocaleString()}; split the file.` : '.'}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-primary" disabled={busy || !parsed.rows.length || tooMany} onClick={() => void run()}>
+              {busy ? 'Importing…' : `Import ${parsed.rows.length ? parsed.rows.length.toLocaleString() : ''} ${parsed.rows.length === 1 ? 'person' : 'people'}`.replace('  ', ' ')}
+            </button>
+            <span className="text-xs text-slate-500">People who are already leads, or already in your People Search, are not added twice.</span>
+          </div>
+
+          {err ? <InlineError error={err} title="Not imported" /> : null}
+          {result ? (
+            <div role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+              <p className="font-medium">{result.added} new {result.added === 1 ? 'person' : 'people'} added to People Search{result.queued ? ' and picked for syncing' : ''}.</p>
+              <ul className="mt-1 list-disc pl-5 text-xs">
+                {result.already_in_people_search ? <li>{result.already_in_people_search} already in your People Search{result.queued ? ' (picked again if they were waiting)' : ''}</li> : null}
+                {result.already_leads ? <li>{result.already_leads} are already leads in your workspace</li> : null}
+                {result.duplicates_in_file ? <li>{result.duplicates_in_file} repeated in the file</li> : null}
+                {result.invalid ? <li>{result.invalid} had no valid LinkedIn profile link (company pages and short links are not accepted)</li> : null}
+                {result.added_to_list ? <li>{result.added_to_list} added to the list</li> : null}
+              </ul>
+              <p className="mt-2 text-xs">
+                {result.queued
+                  ? 'On LinkedIn (Find People task) press “▶️ Sync picked profiles” in the extension panel.'
+                  : 'They are under Waiting: select them and press “Sync selected”.'}{' '}
+                <Link to="/lists" className="underline">Lead lists →</Link>
+              </p>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}

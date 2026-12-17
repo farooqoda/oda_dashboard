@@ -19,6 +19,7 @@ import {
 import { useExtensionTask } from '../lib/extensionBridge';
 import type { FriendlyError } from '../lib/supabase';
 import { EmptyState, ErrorState, InlineError, PageHeader, SkeletonTable } from '../components/ui';
+import { ImportLeads } from '../components/ImportLeads';
 
 type TabKey = 'new' | 'picked' | 'done' | 'failed' | 'skipped' | 'all';
 const TABS: { key: TabKey; label: string; match: (s: SearchLeadStatus) => boolean }[] = [
@@ -182,6 +183,8 @@ export function BulkLeadsPage() {
           </button>
         }
       />
+
+      <ImportLeads onDone={() => void refresh()} />
 
       <section className="card mb-6 p-5">
         <ol className="grid gap-4 md:grid-cols-3">
