@@ -3,12 +3,15 @@ import { Link } from 'react-router-dom';
 import { InlineError } from './ui';
 import { MAX_IMPORT, importLeads, parseImport, type ImportResult } from '../lib/importLeads';
 import { loadLists, type LeadList } from '../lib/lists';
+import { xlsxToCsv } from '../lib/xlsxRead';
 import type { FriendlyError } from '../lib/supabase';
 
 /** "Import a list": LinkedIn profile links from outside (pasted or a CSV file) go into People Search. */
 export function ImportLeads({ onDone }: { onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
+  // text of a chosen file: shown as a list below, never dumped into the paste box
+  const [fileText, setFileText] = useState<string | null>(null);
   const [label, setLabel] = useState('');
   const [queue, setQueue] = useState(false);
   const [listId, setListId] = useState('');
@@ -24,7 +27,7 @@ export function ImportLeads({ onDone }: { onDone: () => void }) {
     void loadLists(false).then((r) => setLists((r.data ?? []).filter((l) => l.mine)));
   }, [open]);
 
-  const parsed = parseImport(text);
+  const parsed = parseImport(fileText ?? text);
   const tooMany = parsed.rows.length > MAX_IMPORT;
 
   const onFile = async (f: File | undefined) => {
@@ -32,7 +35,30 @@ export function ImportLeads({ onDone }: { onDone: () => void }) {
     setFileName(f.name);
     setResult(null);
     setErr(null);
-    setText(await f.text());
+    const lower = f.name.toLowerCase();
+    if (lower.endsWith('.xls')) {
+      setFileText(null);
+      setErr({ message: 'This is an old Excel file (.xls). In Excel use File → Save As → Excel Workbook (.xlsx) or CSV, then choose that file.', hint: null, code: 'XLS' });
+      return;
+    }
+    if (lower.endsWith('.xlsx')) {
+      try {
+        setFileText(await xlsxToCsv(f));
+      } catch (e) {
+        setFileText(null);
+        setErr({ message: `The Excel file could not be read (${e instanceof Error ? e.message : 'unknown error'}). Save it as CSV and try again, or paste the links.`, hint: null, code: 'XLSX' });
+        return;
+      }
+    } else {
+      const t = await f.text();
+      if (t.includes('\u0000') || (t.match(/\uFFFD/g)?.length ?? 0) > 3) {
+        setFileText(null);
+        setErr({ message: 'This file is not a text or CSV file, so it cannot be read. Use an Excel (.xlsx) or CSV file, or paste the links.', hint: null, code: 'BINARY' });
+        return;
+      }
+      setFileText(t);
+    }
+    setText('');
     if (!label) setLabel(f.name.replace(/\.[^.]+$/, '').slice(0, 60));
   };
 
@@ -45,6 +71,7 @@ export function ImportLeads({ onDone }: { onDone: () => void }) {
     if (r.error) return setErr(r.error);
     setResult(r.data);
     setText('');
+    setFileText(null);
     setFileName('');
     if (fileRef.current) fileRef.current.value = '';
     onDone();
@@ -56,7 +83,7 @@ export function ImportLeads({ onDone }: { onDone: () => void }) {
         <div>
           <h2 className="text-base font-semibold text-slate-900">Import a list of leads</h2>
           <p className="text-xs text-slate-600">
-            Have a list from somewhere else? Paste LinkedIn profile links or upload a CSV. They land here in People Search, and then get
+            Have a list from somewhere else? Paste LinkedIn profile links or upload an Excel (.xlsx) or CSV file. They land here in People Search, and then get
             the same treatment as any other person: synced by the extension, profiled by the AI, invite note, messages, follow-ups and lists.
           </p>
         </div>
@@ -68,19 +95,24 @@ export function ImportLeads({ onDone }: { onDone: () => void }) {
       {open ? (
         <div className="mt-4 space-y-3 text-sm">
           <div className="flex flex-wrap items-center gap-3">
-            <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" className="text-xs" aria-label="CSV file"
+            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.tsv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="text-xs" aria-label="CSV file"
               onChange={(e) => void onFile(e.target.files?.[0])} />
             {fileName ? <span className="text-xs text-slate-500">{fileName}</span> : null}
+            {fileText !== null ? (
+              <button type="button" className="btn-ghost px-2 py-0.5 text-xs" onClick={() => { setFileText(null); setFileName(''); if (fileRef.current) fileRef.current.value = ''; }}>
+                Remove file
+              </button>
+            ) : null}
           </div>
           <label className="block">
-            <span className="label">Or paste profile links, one per line (a name and headline after the link are optional)</span>
+            <span className="label">Or paste profile links here, one per line (a name and headline after the link are optional)</span>
             <textarea className="input mt-1 min-h-[140px] font-mono text-xs" value={text} aria-label="Profile links"
-              onChange={(e) => { setText(e.target.value); setResult(null); }}
+              onChange={(e) => { setText(e.target.value); setFileText(null); setResult(null); }}
               placeholder={'https://www.linkedin.com/in/jane-doe/\nhttps://www.linkedin.com/in/john-smith/, John Smith, CEO at Acme'} />
           </label>
           <p className="text-xs text-slate-500">
-            A CSV can have a header row (columns like Profile URL, Name or First/Last name, Headline or Title, Company). Without a header, the first
-            LinkedIn link on each line is used. Up to {MAX_IMPORT.toLocaleString()} people at a time.
+            An Excel or CSV file can have a header row (columns like Profile URL, Name or First/Last name, Headline or Title, Company). Links hidden behind a
+            name or text in Excel are found too. Without a header, the first LinkedIn link on each line is used. Excel files: the first sheet is read. Up to {MAX_IMPORT.toLocaleString()} people at a time.
           </p>
 
           <div className="flex flex-wrap items-end gap-3">
@@ -103,7 +135,33 @@ export function ImportLeads({ onDone }: { onDone: () => void }) {
             </label>
           </div>
 
-          {text.trim() ? (
+          {fileText !== null && parsed.rows.length ? (
+            <div className="overflow-hidden rounded-md border border-slate-200" aria-label="People found in the file">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="w-10 px-3 py-1.5 font-medium">#</th>
+                    <th className="px-3 py-1.5 font-medium">Name</th>
+                    <th className="px-3 py-1.5 font-medium">Headline</th>
+                    <th className="px-3 py-1.5 font-medium">LinkedIn profile</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parsed.rows.slice(0, 10).map((r, i) => (
+                    <tr key={i} className="border-t border-slate-100 align-top">
+                      <td className="px-3 py-1.5 tabular-nums text-slate-400">{i + 1}</td>
+                      <td className="px-3 py-1.5 font-medium text-slate-900">{r.name ?? <span className="text-slate-400">—</span>}</td>
+                      <td className="max-w-[320px] px-3 py-1.5 text-slate-600"><span className="line-clamp-2">{r.headline ?? ''}</span></td>
+                      <td className="max-w-[260px] truncate px-3 py-1.5 text-sky-700">{r.url.replace(/^https?:\/\/(www\.)?/i, '')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {parsed.rows.length > 10 ? <p className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-500">…and {(parsed.rows.length - 10).toLocaleString()} more</p> : null}
+            </div>
+          ) : null}
+
+          {(fileText ?? text).trim() ? (
             <p className={`text-xs ${tooMany ? 'text-red-700' : 'text-slate-600'}`} data-testid="import-preview">
               {parsed.rows.length.toLocaleString()} LinkedIn profile{parsed.rows.length === 1 ? '' : 's'} found
               {parsed.skipped ? `, ${parsed.skipped} line${parsed.skipped === 1 ? '' : 's'} without a profile link will be ignored` : ''}
