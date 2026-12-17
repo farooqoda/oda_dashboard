@@ -6,6 +6,9 @@ import { loadLists, type LeadList } from '../lib/lists';
 import { xlsxToCsv } from '../lib/xlsxRead';
 import type { FriendlyError } from '../lib/supabase';
 
+/** A link from a file may lack "https://": make it open correctly. */
+const href = (u: string) => (/^https?:\/\//i.test(u) ? u : `https://${u.replace(/^\/+/, '')}`);
+
 /** "Import a list": LinkedIn profile links from outside (pasted or a CSV file) go into People Search. */
 export function ImportLeads({ onDone }: { onDone: () => void }) {
   const [open, setOpen] = useState(false);
@@ -150,9 +153,19 @@ export function ImportLeads({ onDone }: { onDone: () => void }) {
                   {parsed.rows.slice(0, 10).map((r, i) => (
                     <tr key={i} className="border-t border-slate-100 align-top">
                       <td className="px-3 py-1.5 tabular-nums text-slate-400">{i + 1}</td>
-                      <td className="px-3 py-1.5 font-medium text-slate-900">{r.name ?? <span className="text-slate-400">—</span>}</td>
+                      <td className="px-3 py-1.5 font-medium text-slate-900">
+                        {r.name ? (
+                          <a href={href(r.url)} target="_blank" rel="noopener noreferrer" className="hover:underline">{r.name}</a>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
                       <td className="max-w-[320px] px-3 py-1.5 text-slate-600"><span className="line-clamp-2">{r.headline ?? ''}</span></td>
-                      <td className="max-w-[260px] truncate px-3 py-1.5 text-sky-700">{r.url.replace(/^https?:\/\/(www\.)?/i, '')}</td>
+                      <td className="max-w-[260px] truncate px-3 py-1.5">
+                        <a href={href(r.url)} target="_blank" rel="noopener noreferrer" title={href(r.url)} className="text-sky-700 underline underline-offset-2">
+                          {r.url.replace(/^https?:\/\/(www\.)?/i, '')}
+                        </a>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
