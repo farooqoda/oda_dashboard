@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { InlineError } from './ui';
 import { MAX_IMPORT, importLeads, parseImport, type ImportResult } from '../lib/importLeads';
 import { loadLists, type LeadList } from '../lib/lists';
+import { xlsxToCsv } from '../lib/xlsxRead';
 import type { FriendlyError } from '../lib/supabase';
 
 /** "Import a list": LinkedIn profile links from outside (pasted or a CSV file) go into People Search. */
@@ -32,7 +33,21 @@ export function ImportLeads({ onDone }: { onDone: () => void }) {
     setFileName(f.name);
     setResult(null);
     setErr(null);
-    setText(await f.text());
+    const lower = f.name.toLowerCase();
+    if (lower.endsWith('.xls')) {
+      setText('');
+      setErr({ message: 'This is an old Excel file (.xls). In Excel use File → Save As → Excel Workbook (.xlsx) or CSV, then choose that file.', hint: null, code: 'XLS' });
+      return;
+    }
+    if (lower.endsWith('.xlsx')) {
+      try {
+        setText(await xlsxToCsv(f));
+      } catch (e) {
+        setText('');
+        setErr({ message: `The Excel file could not be read (${e instanceof Error ? e.message : 'unknown error'}). Save it as CSV and try again, or paste the links.`, hint: null, code: 'XLSX' });
+        return;
+      }
+    } else setText(await f.text());
     if (!label) setLabel(f.name.replace(/\.[^.]+$/, '').slice(0, 60));
   };
 
@@ -56,7 +71,7 @@ export function ImportLeads({ onDone }: { onDone: () => void }) {
         <div>
           <h2 className="text-base font-semibold text-slate-900">Import a list of leads</h2>
           <p className="text-xs text-slate-600">
-            Have a list from somewhere else? Paste LinkedIn profile links or upload a CSV. They land here in People Search, and then get
+            Have a list from somewhere else? Paste LinkedIn profile links or upload an Excel (.xlsx) or CSV file. They land here in People Search, and then get
             the same treatment as any other person: synced by the extension, profiled by the AI, invite note, messages, follow-ups and lists.
           </p>
         </div>
@@ -68,7 +83,7 @@ export function ImportLeads({ onDone }: { onDone: () => void }) {
       {open ? (
         <div className="mt-4 space-y-3 text-sm">
           <div className="flex flex-wrap items-center gap-3">
-            <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" className="text-xs" aria-label="CSV file"
+            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.tsv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="text-xs" aria-label="CSV file"
               onChange={(e) => void onFile(e.target.files?.[0])} />
             {fileName ? <span className="text-xs text-slate-500">{fileName}</span> : null}
           </div>
@@ -79,8 +94,8 @@ export function ImportLeads({ onDone }: { onDone: () => void }) {
               placeholder={'https://www.linkedin.com/in/jane-doe/\nhttps://www.linkedin.com/in/john-smith/, John Smith, CEO at Acme'} />
           </label>
           <p className="text-xs text-slate-500">
-            A CSV can have a header row (columns like Profile URL, Name or First/Last name, Headline or Title, Company). Without a header, the first
-            LinkedIn link on each line is used. Up to {MAX_IMPORT.toLocaleString()} people at a time.
+            An Excel or CSV file can have a header row (columns like Profile URL, Name or First/Last name, Headline or Title, Company). Links hidden behind a
+            name or text in Excel are found too. Without a header, the first LinkedIn link on each line is used. Excel files: the first sheet is read. Up to {MAX_IMPORT.toLocaleString()} people at a time.
           </p>
 
           <div className="flex flex-wrap items-end gap-3">
