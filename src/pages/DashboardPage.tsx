@@ -1,6 +1,7 @@
 import { SafetyBanner } from '../components/Automation';
 import { TodayCard } from '../components/Today';
 import { TaskControlCard } from '../components/TaskControlCard';
+import { InboundCard } from '../components/InboundCard';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LeadModal } from '../components/modal/LeadModal';
 import {
@@ -270,6 +271,7 @@ export function DashboardPage() {
           </button>
         </div>
       </section>
+      <InboundCard className="mb-6" />
       <TaskControlCard className="mb-6" />
 
       <TodayCard />
