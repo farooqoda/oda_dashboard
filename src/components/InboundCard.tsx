@@ -74,6 +74,7 @@ export function InboundCard({ className = '' }: { className?: string }) {
                 ) : (
                   <span className="font-semibold text-ink">{p.name ?? 'Unknown'}</span>
                 )}
+                {p.lead_id ? <span className="pill border-violet-200 bg-violet-50 text-[11px] text-violet-800">Already your lead</span> : null}
                 {p.last_time ? <span className="text-xs text-slate-400">{p.last_time}</span> : null}
               </div>
               {p.headline ? <p className="mt-0.5 line-clamp-1 text-xs text-slate-600">{p.headline}</p> : null}
@@ -90,7 +91,7 @@ export function InboundCard({ className = '' }: { className?: string }) {
               >
                 {p.kind === 'invitation' ? 'Answer on LinkedIn' : 'Reply on LinkedIn'}
               </a>
-              {p.profile_url ? (
+              {p.profile_url && !p.lead_id ? (
                 <button type="button" className="btn-primary px-3 py-1.5 text-xs" disabled={busy === p.id} onClick={() => void add(p)}>
                   Make a lead
                 </button>
