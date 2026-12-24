@@ -17,6 +17,8 @@ export interface InboundPerson {
   first_seen_at: string;
   last_seen_at: string;
   status: 'new' | 'added' | 'dismissed' | 'lead';
+  /** set when the person is already one of your leads */
+  lead_id?: number | null;
 }
 
 type Result<T> = { data: T; error: null } | { data: null; error: FriendlyError };
